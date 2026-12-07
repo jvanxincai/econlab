@@ -1,0 +1,71 @@
+{
+  "schema_version": "1.0",
+  "table_id": "T2_c1",
+  "spec_id": "c1",
+  "created_at": "2026-12-07T09:42:06+00:00",
+  "source": "sdk",
+  "estimator": "pyfixest",
+  "n": 25000,
+  "n_clusters": null,
+  "r2_within": null,
+  "terms": {
+    "key": {
+      "coef": 0.7727449996,
+      "se": 0.010405656,
+      "t": 74.262017,
+      "p": 0.0,
+      "ci_lo": 0.1454333755,
+      "ci_hi": 0.7931406981,
+      "matched": [
+        "k1"
+      ],
+      "status": "ok"
+    }
+  },
+  "all_coefficients": {
+    "Intercept": {
+      "coef": 0.1346386429,
+      "se": 0.0055073511,
+      "t": 24.447078,
+      "p": 0.0,
+      "ci_lo": 0.1238439103,
+      "ci_hi": 0.7523493012
+    },
+    "k1": {
+      "coef": 0.7727449996,
+      "se": 0.010405656,
+      "t": 74.262017,
+      "p": 0.0,
+      "ci_lo": 0.1454333755,
+      "ci_hi": 0.7931406981
+    }
+  },
+  "fingerprint": {
+    "env": {
+      "pandas": "3.1.2",
+      "numpy": "2.5.5",
+      "statsmodels": "0.15.0",
+      "pyfixest": "0.21.0",
+      "python": "3.13.14"
+    },
+    "formula": "y ~ k1",
+    "vcov": null,
+    "fe": [],
+    "weights": null,
+    "dropped_vars": [],
+    "data_hash": "9c9f4f44648d8d6d",
+    "sample_hash": null
+  },
+  "extra": {
+    "formula": "y ~ k1",
+    "vcov": null,
+    "fe": [],
+    "weights": null,
+    "dropped_vars": [],
+    "data_hash": "9c9f4f44648d8d6d",
+    "outcome": "创新质量",
+    "outcome_col": "y",
+    "r2": 0.1880600088675225
+  },
+  "content_sha256": "e1a6af138b79777be205e6fe03aad789602a7ccee625daa3c5b5112ee158fb4e"
+}

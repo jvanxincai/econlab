@@ -1,0 +1,367 @@
+{
+  "main_col": "c4",
+  "t2": [
+    {
+      "col": "c1",
+      "label": "(1) 混合 OLS",
+      "fe": [],
+      "controls": false,
+      "cluster": null,
+      "weights": null,
+      "use_design_cluster": false
+    },
+    {
+      "col": "c2",
+      "label": "(2) 加控制变量",
+      "fe": [],
+      "controls": true,
+      "cluster": null,
+      "weights": null,
+      "use_design_cluster": false
+    },
+    {
+      "col": "c3",
+      "label": "(3) 加固定效应",
+      "fe": [
+        "fe1",
+        "fe2",
+        "fe3"
+      ],
+      "controls": true,
+      "cluster": null,
+      "weights": null,
+      "use_design_cluster": false
+    },
+    {
+      "col": "c4",
+      "label": "(4) 聚类到企业编号",
+      "fe": [
+        "fe1",
+        "fe2",
+        "fe3"
+      ],
+      "controls": true,
+      "cluster": "fe1",
+      "weights": null,
+      "use_design_cluster": true
+    }
+  ],
+  "t3": [
+    {
+      "col": "g1a",
+      "label": "国有",
+      "group": "国有企业",
+      "group_var": "g1",
+      "mode": "binary",
+      "basis": "国有企业",
+      "value": 1.0,
+      "value_label": null,
+      "cut": null,
+      "n": 5410
+    },
+    {
+      "col": "g1b",
+      "label": "非国有",
+      "group": "国有企业",
+      "group_var": "g1",
+      "mode": "binary",
+      "basis": "国有企业",
+      "value": 0.0,
+      "value_label": null,
+      "cut": null,
+      "n": 19590
+    },
+    {
+      "col": "g2a",
+      "label": "东部",
+      "group": "东部地区",
+      "group_var": "g2",
+      "mode": "binary",
+      "basis": "东部地区",
+      "value": 1.0,
+      "value_label": null,
+      "cut": null,
+      "n": 14130
+    },
+    {
+      "col": "g2b",
+      "label": "中西部",
+      "group": "东部地区",
+      "group_var": "g2",
+      "mode": "binary",
+      "basis": "东部地区",
+      "value": 0.0,
+      "value_label": null,
+      "cut": null,
+      "n": 10870
+    },
+    {
+      "col": "g3a",
+      "label": "成熟企业",
+      "group": "企业年龄",
+      "group_var": "x2",
+      "mode": "median",
+      "basis": "企业年龄（按中位数 19 分组）",
+      "value": null,
+      "value_label": null,
+      "cut": 19.0,
+      "n": 11400
+    },
+    {
+      "col": "g3b",
+      "label": "年轻企业",
+      "group": "企业年龄",
+      "group_var": "x2",
+      "mode": "median",
+      "basis": "企业年龄（按中位数 19 分组）",
+      "value": null,
+      "value_label": null,
+      "cut": 19.0,
+      "n": 13600
+    }
+  ],
+  "t3_skipped": [],
+  "t4": [
+    {
+      "col": "c1",
+      "label": "基准设定",
+      "kind": "base",
+      "detail": "",
+      "note": "",
+      "n": 25000
+    },
+    {
+      "col": "c2",
+      "label": "1%/99% 缩尾",
+      "kind": "winsor",
+      "detail": "对因变量与核心解释变量做 1%/99% 缩尾",
+      "note": "",
+      "n": 25000
+    },
+    {
+      "col": "c3",
+      "label": "替换因变量",
+      "kind": "alt",
+      "detail": "因变量替换为被引次数对数",
+      "outcome": "y2",
+      "note": "因变量已替换，量级不能与基准直接比较",
+      "n": 25000
+    },
+    {
+      "col": "c4",
+      "label": "替换核心变量",
+      "kind": "replace_key",
+      "detail": "核心解释变量替换为合作广度",
+      "keys": [
+        "z1"
+      ],
+      "note": "核心解释变量已替换，量级不能与基准直接比较",
+      "n": 25000
+    },
+    {
+      "col": "c5",
+      "label": "滞后 1 期",
+      "kind": "lag",
+      "detail": "核心解释变量滞后 1 期",
+      "order": 1,
+      "note": "",
+      "n": 22500
+    },
+    {
+      "col": "c6",
+      "label": "缩短区间",
+      "kind": "subsample_year",
+      "detail": "样本限定在 2010—2016 年",
+      "year_min": 2010,
+      "year_max": 2016,
+      "note": "",
+      "n": 17500
+    },
+    {
+      "col": "c7",
+      "label": "2SLS",
+      "kind": "iv",
+      "detail": "以同行合作均值为工具变量的两阶段最小二乘",
+      "instrument": "z2",
+      "note": "2SLS 估计，系数解释为对依从者的局部平均效应",
+      "n": 25000
+    }
+  ],
+  "t4_skipped": [],
+  "t9": [
+    {
+      "col": "v1",
+      "label": "(1) 混合 OLS",
+      "fe": [],
+      "cluster": null,
+      "vcov": "HC1",
+      "controls": false
+    },
+    {
+      "col": "v2",
+      "label": "(2) 加控制变量",
+      "fe": [],
+      "cluster": null,
+      "vcov": "HC1"
+    },
+    {
+      "col": "v3",
+      "label": "(3) 个体固定效应",
+      "fe": [
+        "fe1"
+      ],
+      "cluster": null,
+      "vcov": "HC1"
+    },
+    {
+      "col": "v4",
+      "label": "(4) 聚类：个体",
+      "fe": [
+        "fe1"
+      ],
+      "cluster": "fe1",
+      "vcov": "个体"
+    },
+    {
+      "col": "v5",
+      "label": "(5) 聚类：年份",
+      "fe": [
+        "fe1"
+      ],
+      "cluster": "fe2",
+      "vcov": "年份"
+    },
+    {
+      "col": "v6",
+      "label": "(6) 双向固定效应",
+      "fe": [
+        "fe1",
+        "fe2"
+      ],
+      "cluster": "fe1",
+      "vcov": "个体"
+    },
+    {
+      "col": "v7",
+      "label": "(7) 双向聚类",
+      "fe": [
+        "fe1",
+        "fe2"
+      ],
+      "cluster": "fe1 + fe2",
+      "vcov": "个体+年份"
+    }
+  ],
+  "t6": [
+    {
+      "col": "T6a_s3",
+      "table": "T6a",
+      "mediator": "研发人员占比",
+      "mediator_col": "m1",
+      "a": 0.1205709607,
+      "se_a": 0.0017360117,
+      "b": 0.5551963144,
+      "se_b": 0.0251409609,
+      "c": 0.2524708517,
+      "c_prime": 0.1855302987,
+      "indirect": 0.06694055300430723,
+      "sobel_z": 21.045120060010284,
+      "sobel_p": 2.5347490238378962e-98,
+      "goodman_z": 21.04710147756853,
+      "goodman_p": 2.430992884179257e-98,
+      "aroian_z": 21.043139201950908,
+      "aroian_p": 2.6428919941390237e-98,
+      "boot_reps": 500,
+      "boot_se": 0.003100369194846302,
+      "boot_ci_lo": 0.06069659146695045,
+      "boot_ci_hi": 0.07308513228501547,
+      "boot_p": 0.0,
+      "boot_cluster": "fe1",
+      "share": 0.2651417086509842,
+      "n": 25000,
+      "s1": "T6a_s1",
+      "s2": "T6a_s2",
+      "s3": "T6a_s3"
+    }
+  ],
+  "t7": [
+    {
+      "col": "c1",
+      "label": "(1) 静态 DID",
+      "policy_year": 2013,
+      "treat": "试点企业",
+      "event_window": 3
+    },
+    {
+      "col": "c2",
+      "label": "(2) 加控制变量",
+      "policy_year": 2013,
+      "treat": "试点企业",
+      "event_window": 3
+    }
+  ],
+  "t8": {
+    "policy_year": 2013,
+    "window": 3,
+    "terms": [
+      "ES_m3",
+      "ES_m2",
+      "ES_p0",
+      "ES_p1",
+      "ES_p2",
+      "ES_p3"
+    ]
+  },
+  "f2": {
+    "reps": 40,
+    "p_value": 0.0,
+    "sd": 0.011904544339511191,
+    "mean": 0.0003959473207855585,
+    "draws_requested": 40
+  },
+  "has_het": true,
+  "has_rob": true,
+  "has_mech": true,
+  "has_did": true,
+  "has_t9": true,
+  "alt_outcome": "被引次数对数",
+  "weight": null,
+  "cluster": "企业编号",
+  "cluster_default": false,
+  "time": "年份",
+  "fe": [
+    "企业编号",
+    "年份",
+    "技术领域"
+  ],
+  "outcome": "创新质量",
+  "key": [
+    "合作研发"
+  ],
+  "controls": [
+    "企业规模",
+    "企业年龄",
+    "研发强度"
+  ],
+  "groups": [
+    "国有企业",
+    "东部地区",
+    "企业年龄"
+  ],
+  "mediators": [
+    "研发人员占比"
+  ],
+  "did_policy_year": 2013,
+  "term_order": [
+    "key",
+    "ctrl_1",
+    "ctrl_2",
+    "ctrl_3"
+  ],
+  "term_labels": {
+    "key": "合作研发",
+    "ctrl_1": "企业规模",
+    "ctrl_2": "企业年龄",
+    "ctrl_3": "研发强度"
+  }
+}

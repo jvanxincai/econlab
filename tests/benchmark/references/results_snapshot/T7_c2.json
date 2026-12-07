@@ -1,0 +1,134 @@
+{
+  "schema_version": "1.0",
+  "table_id": "T7_c2",
+  "spec_id": "c2",
+  "created_at": "2026-12-07T09:42:24+00:00",
+  "source": "sdk",
+  "estimator": "pyfixest",
+  "n": 25000,
+  "n_clusters": 2500,
+  "r2_within": 0.03416276326449841,
+  "terms": {
+    "key": {
+      "coef": 0.1474826361,
+      "se": 0.0111314204,
+      "t": 13.24922,
+      "p": 0.0,
+      "ci_lo": 0.125654881,
+      "ci_hi": 0.1693103912,
+      "matched": [
+        "_did"
+      ],
+      "status": "ok"
+    },
+    "ctrl_1": {
+      "coef": 0.0895947217,
+      "se": 0.0228876152,
+      "t": 3.91455,
+      "p": 9.29946e-05,
+      "ci_lo": 0.0447140829,
+      "ci_hi": 0.1344753605,
+      "matched": [
+        "x1"
+      ],
+      "status": "ok"
+    },
+    "ctrl_2": {
+      "coef": -0.0096952251,
+      "se": 0.0012344484,
+      "t": -7.853893,
+      "p": 0.0,
+      "ci_lo": -0.0121158719,
+      "ci_hi": -0.0072745783,
+      "matched": [
+        "x2"
+      ],
+      "status": "ok"
+    },
+    "ctrl_3": {
+      "coef": 0.1824678941,
+      "se": 0.0084600083,
+      "t": 21.568288,
+      "p": 0.0,
+      "ci_lo": 0.1658785477,
+      "ci_hi": 0.1990572405,
+      "matched": [
+        "x3"
+      ],
+      "status": "ok"
+    }
+  },
+  "all_coefficients": {
+    "_did": {
+      "coef": 0.1474826361,
+      "se": 0.0111314204,
+      "t": 13.24922,
+      "p": 0.0,
+      "ci_lo": 0.125654881,
+      "ci_hi": 0.1693103912
+    },
+    "x1": {
+      "coef": 0.0895947217,
+      "se": 0.0228876152,
+      "t": 3.91455,
+      "p": 9.29946e-05,
+      "ci_lo": 0.0447140829,
+      "ci_hi": 0.1344753605
+    },
+    "x2": {
+      "coef": -0.0096952251,
+      "se": 0.0012344484,
+      "t": -7.853893,
+      "p": 0.0,
+      "ci_lo": -0.0121158719,
+      "ci_hi": -0.0072745783
+    },
+    "x3": {
+      "coef": 0.1824678941,
+      "se": 0.0084600083,
+      "t": 21.568288,
+      "p": 0.0,
+      "ci_lo": 0.1658785477,
+      "ci_hi": 0.1990572405
+    }
+  },
+  "fingerprint": {
+    "env": {
+      "pandas": "3.1.2",
+      "numpy": "2.5.5",
+      "statsmodels": "0.15.0",
+      "pyfixest": "0.21.0",
+      "python": "3.13.14"
+    },
+    "formula": "y ~ _did + x1 + x2 + x3 | fe1 + fe2 + fe3",
+    "vcov": "fe1",
+    "fe": [
+      "fe1",
+      "fe2",
+      "fe3"
+    ],
+    "weights": null,
+    "dropped_vars": [],
+    "data_hash": "9c9f4f44648d8d6d",
+    "sample_hash": null
+  },
+  "extra": {
+    "formula": "y ~ _did + x1 + x2 + x3 | fe1 + fe2 + fe3",
+    "vcov": "fe1",
+    "fe": [
+      "fe1",
+      "fe2",
+      "fe3"
+    ],
+    "weights": null,
+    "dropped_vars": [],
+    "data_hash": "9c9f4f44648d8d6d",
+    "outcome": "创新质量",
+    "outcome_col": "y",
+    "r2": 0.7692827262722369,
+    "role": "did",
+    "policy_year": 2013,
+    "treat": "试点企业"
+  },
+  "content_sha256": "3fdaedfd60b01b7f2c1d3141df6ed1fb1ca51c380cceedb8a5ad4d60db677243"
+}

@@ -1,0 +1,3707 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>econlab · 实证研究 agent 工作台</title>
+<style>
+  :root {
+    --ink: #1a1a1a;
+    --muted: #6b7280;
+    --line: #e5e7eb;
+    --bg: #ffffff;
+    --panel: #fafafa;
+    --accent: #1f4e79;
+    --ok: #15803d;
+    --warn: #b45309;
+    --err: #b91c1c;
+    --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, monospace;
+    --sans: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--sans); font-size: 14px; line-height: 1.55;
+    height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+  }
+  header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 10px 18px; border-bottom: 1px solid var(--line); flex: 0 0 auto;
+  }
+  .brand { font-weight: 650; letter-spacing: .2px; }
+  .brand span { color: var(--muted); font-weight: 400; margin-left: 8px; font-size: 13px; }
+  .spacer { flex: 1; }
+  button {
+    font: inherit; padding: 7px 14px; border-radius: 7px; cursor: pointer;
+    border: 1px solid var(--accent); background: var(--accent); color: #fff;
+    transition: opacity .15s;
+  }
+  button.ghost { background: #fff; color: var(--accent); }
+  /* 工具条上的"打开 / 下载"是两个链接，样式跟次要按钮对齐 */
+  .linkbtn {
+    display: inline-block; padding: 4px 10px; font-size: 12.5px; line-height: 1.5;
+    border: 1px solid var(--line); border-radius: 6px; background: #fff;
+    color: var(--accent); cursor: pointer; text-decoration: none; white-space: nowrap;
+  }
+  .linkbtn:hover { border-color: #c7d2fe; background: #f8fafc; }
+  button.small { padding: 4px 10px; font-size: 12.5px; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .chip {
+    font-size: 12px; padding: 3px 9px; border-radius: 999px;
+    background: #f3f4f6; color: var(--muted); border: 1px solid var(--line);
+  }
+  .chip.ok { background: #ecfdf5; color: var(--ok); border-color: #a7f3d0; }
+  .chip.run { background: #eff6ff; color: var(--accent); border-color: #bfdbfe; }
+  .chip.err { background: #fef2f2; color: var(--err); border-color: #fecaca; }
+
+  /* main 是 flex 子项、section 是 grid 子项，两者都必须 min-height:0，
+     否则会被内容撑高：.pane 拿到的高度就不是视口剩余高度，overflow:auto 也就
+     永远不会触发，页面看起来"卡住不能滚"。 */
+  main { flex: 1; display: grid; grid-template-columns: 350px 1fr; min-height: 0; overflow: hidden; }
+  aside { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
+  .block { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .block h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+  .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .steps li { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #d1d5db; margin-top: 6px; flex: 0 0 auto; }
+  .dot.run { background: var(--accent); animation: pulse 1.1s infinite; }
+  .dot.ok { background: var(--ok); }
+  .dot.err { background: var(--err); }
+  @keyframes pulse { 50% { opacity: .25; } }
+  .step-title { flex: 1; }
+  .step-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+
+  .logwrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .log {
+    flex: 1; overflow: auto; margin: 0; padding: 10px 14px;
+    font-family: var(--mono); font-size: 11.5px; line-height: 1.65;
+    white-space: pre-wrap; word-break: break-all; color: #374151;
+  }
+  .log .e { color: var(--err); }
+  .log .m { color: var(--muted); }
+
+  section { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); padding: 0 14px; flex: 0 0 auto; }
+  .tabs button {
+    background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted);
+    padding: 10px 12px; border-radius: 0; font-size: 13px;
+  }
+  .tabs button.active { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+  .pane {
+    flex: 1 1 auto; min-height: 0; display: none;
+    overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  }
+  .pane.active { display: block; }
+  /* 滚动条本身要看得见：之前的版本在 Windows 上细到几乎不可见，用户会以为不能滚 */
+  .pane::-webkit-scrollbar, .log::-webkit-scrollbar { width: 10px; height: 10px; }
+  .pane::-webkit-scrollbar-track, .log::-webkit-scrollbar-track { background: #f4f5f7; }
+  .pane::-webkit-scrollbar-thumb, .log::-webkit-scrollbar-thumb {
+    background: #c3c9d2; border-radius: 6px; border: 2px solid #f4f5f7;
+  }
+  .pane::-webkit-scrollbar-thumb:hover, .log::-webkit-scrollbar-thumb:hover { background: #9aa3af; }
+  /* PDF 预览：上面一条工具条（文件名 + 打开/下载），下面才是 iframe。
+     之前 iframe 直接占满整个 pane，没有多余的位子放"下载"，用户只能去顶部找。 */
+  #pane-paper.active { display: flex; flex-direction: column; overflow: hidden; }
+  .pdftools {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+    padding: 7px 14px; border-bottom: 1px solid var(--line); background: #fbfbfc;
+  }
+  .pdftools .name { font-size: 12.5px; color: #374151; font-family: var(--mono); }
+  .pdftools .spacer { flex: 1; }
+  .pdfbody { flex: 1 1 auto; min-height: 0; position: relative; background: #f4f5f7; }
+  #pdf { width: 100%; height: 100%; border: 0; display: block; }
+  .pdfempty {
+    position: absolute; inset: 0; display: none; flex-direction: column;
+    align-items: center; justify-content: center; gap: 8px; padding: 40px;
+    text-align: center; color: var(--muted); font-size: 13px; line-height: 1.7;
+  }
+  .pdfempty .t { font-size: 14px; color: var(--ink); font-weight: 600; }
+  .pdfempty .why { max-width: 520px; }
+  .pane.pad { padding: 20px 26px 70px; }
+
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 22px; overflow: hidden; background: #fff; }
+  .card > header {
+    padding: 10px 14px; border-bottom: 1px solid var(--line); background: #fbfbfc;
+    display: flex; align-items: baseline; gap: 10px; font-size: 13px;
+  }
+  .card > header b { font-weight: 600; }
+  .card > header .muted { color: var(--muted); font-size: 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  th, td { padding: 6px 10px; text-align: right; border-bottom: 1px solid #f1f2f4; font-variant-numeric: tabular-nums; }
+  th:first-child, td:first-child { text-align: left; color: #374151; }
+  thead th { font-weight: 600; color: var(--muted); font-size: 11.5px; background: #fcfcfd; }
+  tr:hover td { background: #fafbfc; }
+  td .claim { display: block; font-family: var(--mono); font-size: 9.5px; color: #b0b6c0; }
+  pre.json { margin: 0; padding: 14px; background: #fbfbfc; border: 1px solid var(--line); border-radius: 10px; overflow: auto; font-family: var(--mono); font-size: 11.5px; }
+  .hint { color: var(--muted); font-size: 13px; max-width: 780px; }
+  .hint code { font-family: var(--mono); background: #f3f4f6; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  /* 「图表」页：图卡与表卡共用一个容器，按论文实证流程排序混排。
+     SVG 一律 viewBox 自适应，不能写死 px 宽，否则 .pane 的 overflow-x:hidden
+     会把图裁掉。 */
+  .charts { position: relative; }
+  .figbox { position: relative; width: 100%; padding: 6px 8px 2px; }
+  .figbox svg, .figbox img { display: block; width: 100%; height: auto; max-width: 100%; }
+  .figbox svg [data-tip] { cursor: crosshair; }
+  .figbox svg [data-tip]:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .figctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); background: #fcfcfd; }
+  .figctl button.chip { cursor: pointer; font: inherit; font-size: 12px; background: #fff; color: var(--muted); }
+  .figctl button.chip[aria-pressed="true"] { background: #eff6ff; color: var(--accent); border-color: #bfdbfe; }
+  .figtip { position: absolute; display: none; pointer-events: none; z-index: 5; max-width: 230px;
+            padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px;
+            background: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.13);
+            font-size: 12px; line-height: 1.6; color: var(--ink); }
+  .figempty { color: var(--muted); font-size: 13px; padding: 8px 4px; }
+
+  /* 快速任务：上栏写需求，下栏直接出表和图；不生成 PDF / Word / do */
+  .quickbar { border: 1px solid var(--line); border-radius: 12px; background: #fff; padding: 16px 18px 14px; margin-bottom: 18px; max-width: 980px; }
+  .quickbar h2 { margin: 0 0 4px; }
+  .quickbar textarea {
+    width: 100%; min-height: 74px; resize: vertical; font: inherit; font-size: 14px;
+    padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px; background: #fff;
+    color: var(--ink); line-height: 1.65; margin-top: 9px;
+  }
+  .quickbar textarea:focus { outline: 2px solid #bfdbfe; border-color: var(--accent); }
+  .quickrow { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .quickrow select {
+    font: inherit; font-size: 13px; padding: 7px 9px; border: 1px solid var(--line);
+    border-radius: 7px; background: #fff; color: var(--ink); max-width: 360px;
+  }
+  /* 数据源下拉用自绘菜单：原生 <select> 的弹层在带 overflow 的内层容器里
+     会被浏览器定位到页面左上角（实测遮住侧栏），且改不动。这里让原生 select
+     退居为隐藏的值载体，可见部分由 button + 绝对定位菜单承担。 */
+  .qsel { position: relative; max-width: 360px; min-width: 260px; }
+  .qsel-btn {
+    font: inherit; font-size: 13px; padding: 7px 30px 7px 9px; border: 1px solid var(--line);
+    border-radius: 7px; background: #fff; color: var(--ink); cursor: pointer;
+    width: 100%; text-align: left; position: relative; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .qsel-btn:hover { border-color: #bfdbfe; }
+  .qsel-btn::after {
+    content: "▾"; position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+    font-size: 11px; color: var(--muted); pointer-events: none;
+  }
+  .qsel-menu {
+    position: absolute; top: calc(100% + 4px); left: 0; z-index: 80;
+    min-width: 100%; max-width: 460px; max-height: 260px; overflow-y: auto;
+    background: #fff; border: 1px solid var(--line); border-radius: 8px;
+    box-shadow: var(--shadow); padding: 4px;
+  }
+  .qsel-menu[hidden] { display: none; }
+  .qsel-menu button {
+    display: block; width: 100%; text-align: left; font: inherit; font-size: 12.5px;
+    padding: 7px 9px; border: 0; border-radius: 5px; background: transparent;
+    color: var(--ink); cursor: pointer; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .qsel-menu button:hover { background: #f1f5f9; }
+  .qsel-menu button[aria-selected="true"] { background: #e8f0fe; color: var(--accent); font-weight: 600; }
+  .quickrow .sp { flex: 1; }
+  /* 组件勾选：七个小卡，选中态与工作台主色一致 */
+  .comp-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 7px; }
+  .comp-item {
+    display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; cursor: pointer;
+    border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 12.5px;
+  }
+  .comp-item:hover { border-color: #bfdbfe; }
+  .comp-item.on { border-color: var(--accent); background: #f3f7ff; }
+  .comp-item input { margin: 2px 0 0; flex: none; }
+  .comp-item b { display: block; font-weight: 600; color: var(--ink); }
+  .comp-item span { color: var(--muted); font-size: 11.5px; }
+  #submit-components { margin-left: 8px; }
+  .quickrow button.primary {
+    font: inherit; font-size: 13px; font-weight: 600; padding: 8px 20px; border-radius: 8px;
+    border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer;
+  }
+  .quickrow button.primary:disabled { opacity: .55; cursor: default; }
+  .quickex { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .quickex button.chip { cursor: pointer; font: inherit; font-size: 12px; background: #fff; color: var(--muted); }
+  .quickex button.chip:hover { color: var(--accent); border-color: #bfdbfe; background: #f5f8fc; }
+  .quickstatus { font-size: 12.5px; color: var(--muted); margin: 0 0 12px; min-height: 18px; max-width: 980px; }
+  .quickstatus.err { color: var(--err); }
+  .quickstatus b { color: var(--ink); font-weight: 600; }
+
+  /* 快速任务的数据入口：与「新建任务」共用 /api/datasets，但这里只挑数据源 */
+  .quickup { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px;
+             border: 1px dashed #d8dee6; border-radius: 9px; padding: 9px 12px; background: #fcfcfd; }
+  .quickup.on { border-color: var(--accent); background: #f5f8fc; }
+  .quickup label.upbtn { font-size: 12.5px; font-weight: 600; color: var(--accent); cursor: pointer;
+                         border: 1px solid #bfdbfe; background: #fff; border-radius: 7px; padding: 5px 11px; }
+  .quickup label.upbtn:hover { background: #f5f8fc; }
+  .quickup .uphint { font-size: 12px; color: var(--muted); }
+  .quickup .uphint b { color: var(--ink); font-weight: 600; }
+
+  /* 每张图表下方的解读 / 分析 / 建议 */
+  .reading { border-top: 1px solid var(--line); margin-top: 10px; padding: 10px 14px 12px; background: #fbfcfd; }
+  .reading p { margin: 0 0 7px; font-size: 13px; line-height: 1.75; color: var(--ink); }
+  .reading p:last-child { margin-bottom: 0; }
+  .reading b { color: var(--accent); font-weight: 600; margin-right: 6px; }
+
+  /* 「图表」页：每张表 / 图下面的一段分析，来自论文正文里的同一条论述 */
+  .cardana { border-top: 1px solid var(--line); margin: 0; padding: 9px 14px 12px;
+             font-size: 13px; line-height: 1.75; color: var(--ink); background: #fbfcfd; }
+  .cardana b { color: var(--accent); font-weight: 600; margin-right: 6px; }
+
+  /* 快速任务：输出结果 / 结果分析 两段 */
+  .qsect { max-width: 980px; }
+  .qhead { font-size: 13px; font-weight: 600; margin: 20px 0 10px; padding-left: 9px;
+           border-left: 3px solid var(--accent); color: var(--ink); }
+  #quick-ana { display: grid; gap: 12px; }
+  .anablock { border: 1px solid var(--line); border-radius: 10px; background: #fbfcfd; padding: 12px 14px; }
+  .anablock .anatit { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .anablock .anatit b { color: var(--ink); font-weight: 600; margin-right: 6px; }
+  .anablock p { margin: 0 0 8px; font-size: 13px; line-height: 1.75; color: var(--ink); }
+  .anablock p:last-child { margin-bottom: 0; }
+  .anablock p b { color: var(--accent); font-weight: 600; margin-right: 6px; }
+
+  .quickempty { border: 1px dashed #d8dee6; border-radius: 10px; padding: 26px; text-align: center; color: var(--muted); font-size: 13px; background: #fcfcfd; max-width: 980px; }
+  #quick-out { position: relative; max-width: 980px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  h3.sub { font-size: 13px; margin: 22px 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 14px; font-size: 13px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+
+  .form { max-width: 900px; }
+  .form .group { border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; background: #fff; }
+  .form .group > h3 { margin: 0 0 12px; font-size: 12px; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; display: flex; align-items: center; gap: 8px; }
+  .tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: #eef2f7; color: var(--accent); text-transform: none; letter-spacing: 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 16px; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field.full { grid-column: 1 / -1; }
+  .field label { font-size: 12px; color: var(--muted); }
+  .field input[type=text], .field input[type=number], .field textarea, .field select {
+    font: inherit; font-size: 13px; padding: 7px 9px; border: 1px solid var(--line);
+    border-radius: 7px; background: #fff; color: var(--ink); width: 100%;
+  }
+  /* 多选做成"勾选列表"：原生 <select multiple> 要点 Ctrl 才能多选，
+     在触摸板和 Mac 上几乎没人能猜到，实测用户以为"选不了多个"。 */
+  .ms {
+    border: 1px solid var(--line); border-radius: 7px; background: #fff;
+    max-height: 138px; overflow-y: auto; padding: 4px; font-size: 12.5px;
+  }
+  .ms::-webkit-scrollbar { width: 9px; }
+  .ms::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 99px; }
+  .ms-item {
+    display: flex; align-items: center; gap: 7px; padding: 3px 7px;
+    border-radius: 5px; cursor: pointer; color: var(--ink);
+  }
+  .ms-item:hover { background: #f1f5f9; }
+  .ms-item input { flex: none; margin: 0; cursor: pointer; }
+  .ms-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ms-empty { padding: 10px; color: var(--muted); font-size: 12px; }
+  .ms-count { font-size: 11px; padding: 1px 6px; margin-left: 5px; border-radius: 999px; background: #eef2f7; color: var(--accent); }
+  .field input:focus, .field textarea:focus, .field select:focus { outline: 2px solid #bfdbfe; border-color: var(--accent); }
+  .src { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .src .opt {
+    border: 1px solid var(--line); border-radius: 9px; padding: 11px 13px; cursor: pointer;
+    background: #fcfcfd; font-size: 13px; display: flex; gap: 9px; align-items: flex-start;
+  }
+  .src .opt.on { border-color: var(--accent); background: #f5f8fc; box-shadow: inset 0 0 0 1px var(--accent); }
+  .src .opt b { display: block; font-weight: 600; margin-bottom: 2px; }
+  .src .opt span { color: var(--muted); font-size: 12px; }
+  .drop {
+    border: 1.5px dashed #cbd5e1; border-radius: 10px; padding: 22px; text-align: center;
+    color: var(--muted); font-size: 13px; cursor: pointer; background: #fcfcfd; margin-top: 10px;
+  }
+  .drop.on { border-color: var(--accent); background: #f5f8fc; color: var(--accent); }
+  .drop b { color: var(--ink); }
+  .mapgrid { display: grid; grid-template-columns: 150px 1fr; gap: 9px 14px; align-items: center; margin-top: 14px; }
+  .mapgrid label { font-size: 12.5px; color: var(--muted); }
+  .mapgrid label b { color: var(--ink); font-weight: 600; }
+  .mapgrid select { font: inherit; font-size: 12.5px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+  .mapgrid .req { color: var(--err); font-size: 11px; margin-left: 3px; }
+  details.adv { margin-top: 14px; }
+  details.adv summary { cursor: pointer; font-size: 12.5px; color: var(--accent); }
+  .preview { margin-top: 12px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .preview table { font-size: 11.5px; }
+  .preview th, .preview td { white-space: nowrap; padding: 4px 8px; }
+  .actions { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
+  .actions .hint { font-size: 12.5px; }
+  .err-box { margin-top: 10px; color: var(--err); font-size: 13px; white-space: pre-wrap; }
+  .formula { font-family: var(--mono); font-size: 12.5px; background: #f7f9fb; border: 1px solid #e6ebf1; border-radius: 8px; padding: 10px 12px; line-height: 1.7; }
+  .done {
+    border: 1px solid #a7f3d0; background: #f0fdf5; border-radius: 10px; padding: 12px 16px;
+    margin-bottom: 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  }
+  .bundle {
+    border: 1px solid var(--line); background: #fbfbfc; border-radius: 10px;
+    padding: 12px 14px; margin-bottom: 16px;
+  }
+  .bundle-h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 9px; font-size: 13px; }
+  .bundle-h .muted { color: var(--muted); font-family: var(--mono); font-size: 11.5px; }
+  .bundle-links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .bundle-tip { margin-top: 9px; color: var(--muted); font-size: 11.5px; line-height: 1.6; }
+  .done b { color: var(--ok); }
+  .done .path { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+
+  /* 分析方案：必做项是绿底不可改，选择性项是可展开的勾选卡片 */
+  .plan-fixed {
+    display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap;
+    padding: 8px 12px; border-radius: 8px; margin-top: 8px;
+    background: #f0fdf5; border: 1px solid #a7f3d0; font-size: 12.5px;
+  }
+  .plan-fixed b { color: var(--ok); font-weight: 600; }
+  .plan-fixed span { color: var(--muted); }
+  .plan { border: 1px solid var(--line); border-radius: 9px; margin-top: 10px; background: #fcfcfd; }
+  .plan.on { border-color: #a9c6e4; background: #f8fbff; }
+  .plan-head {
+    display: flex; gap: 8px; align-items: center; padding: 10px 13px;
+    font-size: 13px; font-weight: 600; cursor: pointer; user-select: none;
+  }
+  .plan-head input { margin: 0; flex: 0 0 auto; }
+  .plan-head .hint { font-weight: 400; font-size: 12px; }
+  .plan-body { display: none; padding: 0 13px 12px; border-top: 1px dashed var(--line); padding-top: 12px; }
+  .plan.on .plan-body { display: block; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; }
+  .presets button { font-size: 12px; padding: 4px 10px; }
+  .row { display: grid; gap: 8px; align-items: center; margin-top: 8px; }
+  .row.het { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 84px minmax(0, 1.3fr) 28px; }
+  .row.rob { grid-template-columns: minmax(0, 1.1fr) minmax(0, 2fr) 28px; }
+  .row .param { display: flex; gap: 6px; align-items: center; }
+  .row select, .row input {
+    font: inherit; font-size: 12.5px; padding: 5px 7px; border: 1px solid var(--line);
+    border-radius: 6px; background: #fff; width: 100%; color: var(--ink);
+  }
+  /* 用不上的输入框压暗、光标改禁止，而不是让人以为"点不进去"是坏了 */
+  .row input:disabled { background: #f8fafc; color: var(--muted); cursor: not-allowed; }
+  .row input:focus, .row select:focus { outline: 2px solid #bfdbfe; border-color: var(--accent); }
+  .row .del {
+    border: 1px solid var(--line); background: #fff; color: var(--muted);
+    border-radius: 6px; padding: 5px 0; cursor: pointer; font-size: 13px; line-height: 1;
+  }
+  .row .del:hover { color: var(--err); border-color: #fecaca; }
+  .src .opt small { color: var(--muted); }
+
+/* =====================================================================
+   econlab v3 — editorial research workspace
+   ===================================================================== */
+:root {
+  --ink: #18211e;
+  --muted: #6d736c;
+  --line: #e0d9cc;
+  --line-strong: #cfc6b5;
+  --bg: #f4f0e7;
+  --panel: #fbf8f1;
+  --panel-2: #f7f2e8;
+  --accent: #1f4f46;
+  --accent-2: #b17b45;
+  --accent-soft: #e7efe9;
+  --ok: #2f6b4f;
+  --warn: #a96b24;
+  --err: #a33a32;
+  --serif: "Iowan Old Style", "Palatino Linotype", "Source Han Serif SC",
+           "Noto Serif SC", "Songti SC", Georgia, "Times New Roman", serif;
+  --sans: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --shadow: 0 18px 50px rgba(24, 33, 30, .08);
+}
+* { box-sizing: border-box; }
+html { height: 100%; }
+body {
+  margin: 0; height: 100vh; overflow: hidden;
+  background: var(--bg); color: var(--ink);
+  font-family: var(--sans); font-size: 14px; line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+button { font-family: var(--sans); }
+button, .linkbtn { transition: background .15s ease, border-color .15s ease, color .15s ease, transform .15s ease; }
+
+/* ---------- header ---------- */
+header {
+  height: 68px; padding: 0 26px; flex: 0 0 auto;
+  background: rgba(244, 240, 231, .92);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+header .spacer { flex: 1; }
+.brand { display: flex; align-items: center; gap: 11px; font-family: var(--serif); }
+.brand-mark {
+  width: 30px; height: 30px; border-radius: 9px; position: relative; flex: 0 0 auto;
+  background: var(--accent); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12);
+}
+.brand-mark::after {
+  content: ""; position: absolute; inset: 8px; border: 1.4px solid #e9dfcc;
+  border-radius: 3px; transform: rotate(45deg);
+}
+.brand-copy { display: flex; flex-direction: column; line-height: 1.15; }
+.brand-copy b { font-size: 21px; font-weight: 600; letter-spacing: -.02em; }
+.brand-copy span {
+  font-family: var(--mono); font-size: 8.5px; letter-spacing: .14em;
+  text-transform: uppercase; color: var(--muted); margin-top: 3px;
+}
+.header-note {
+  font-family: var(--mono); font-size: 9.5px; letter-spacing: .06em;
+  color: #8b8375; margin-right: 4px;
+}
+#status {
+  border-radius: 999px; padding: 5px 11px; font-family: var(--mono);
+  font-size: 10px; letter-spacing: .02em; background: #fffdf8;
+  border: 1px solid var(--line); color: var(--muted);
+}
+#status.ok { background: var(--accent-soft); color: var(--ok); border-color: #bcd4c3; }
+#status.run { background: #eef4f0; color: var(--accent); border-color: #bfd5ca; }
+#status.err { background: #fbefed; color: var(--err); border-color: #ecc9c4; }
+#run {
+  background: var(--ink); border-color: var(--ink); color: #f8f2e7;
+  border-radius: 9px; padding: 8px 16px; font-size: 12.5px; font-weight: 600;
+}
+#run:hover { background: var(--accent); border-color: var(--accent); transform: translateY(-1px); }
+#dl button { border-radius: 9px; }
+
+/* ---------- shell ---------- */
+main { flex: 1; display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 0; overflow: hidden; }
+aside {
+  background: #f8f4eb; border-right: 1px solid var(--line);
+  display: flex; flex-direction: column; min-height: 0;
+}
+aside .block { padding: 15px 17px 13px; border-bottom: 1px solid var(--line); }
+aside .block-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
+aside h3 {
+  margin: 0; font-family: var(--mono); font-size: 9px; letter-spacing: .14em;
+  text-transform: uppercase; color: #8a8375; font-weight: 600;
+}
+.mini {
+  border: 1px solid var(--line); background: transparent; color: var(--muted);
+  font-size: 9px; padding: 2px 7px; border-radius: 999px; cursor: pointer;
+}
+.mini:hover { color: var(--accent); border-color: #bfd5ca; background: #fffdf8; }
+.live-dot { width: 6px; height: 6px; border-radius: 50%; background: #c5beb0; }
+.live-dot.on { background: var(--accent); box-shadow: 0 0 0 4px rgba(31,79,70,.10); animation: pulse 1.4s infinite; }
+
+/* run history */
+.run-block { flex: 0 0 auto; max-height: 224px; display: flex; flex-direction: column; }
+.run-list { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px; max-height: 160px; }
+.run-empty { font-size: 11.5px; line-height: 1.55; color: #8a8375; padding: 4px 1px; }
+.run-item {
+  width: 100%; text-align: left; cursor: pointer; border: 1px solid var(--line);
+  background: #fffdf8; border-radius: 9px; padding: 7px 9px 7px;
+  color: var(--ink); display: block;
+}
+.run-item:hover { border-color: var(--line-strong); background: #fff; }
+.run-item.active { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.run-item .ri-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.run-item .ri-top b { font-family: var(--mono); font-size: 10px; font-weight: 500; letter-spacing: -.02em; }
+.run-item .ri-top em { font-style: normal; font-family: var(--mono); font-size: 9px; color: var(--accent); }
+.run-item .ri-meta { display: block; margin-top: 2px; font-size: 10px; color: var(--muted); }
+
+/* pipeline + log */
+.steps { gap: 0; }
+.steps li { padding: 9px 0; border-bottom: 1px dashed #e6dfd2; font-size: 12px; }
+.steps li:last-child { border-bottom: 0; }
+.steps .dot { width: 7px; height: 7px; margin-top: 7px; background: #cfc7b9; }
+.steps .dot.run { background: var(--accent); }
+.steps .dot.ok { background: var(--ok); }
+.steps .dot.err { background: var(--err); }
+.step-time { font-family: var(--mono); font-size: 9.5px; color: #9a9285; }
+.logwrap { flex: 1; min-height: 0; background: #1c2521; }
+.logwrap .block { background: #1c2521; border-bottom-color: #2e3a34; }
+.logwrap h3 { color: #98a59b; }
+.log { background: #1c2521; color: #d9d2c4; font-size: 10.5px; line-height: 1.65; padding: 12px 16px; }
+.log .e { color: #e69a91; }
+.log .m { color: #8e9d93; }
+
+/* ---------- tabs / panes ---------- */
+section { background: var(--bg); }
+.tabs {
+  height: 58px; padding: 0 28px; gap: 4px; align-items: center;
+  background: rgba(251, 248, 241, .85); border-bottom: 1px solid var(--line);
+  overflow-x: auto; flex-wrap: nowrap;
+}
+.tabs button {
+  border: 1px solid transparent; border-radius: 999px; padding: 7px 14px;
+  font-size: 12.5px; color: var(--muted); white-space: nowrap; background: transparent;
+}
+.tabs button:hover { color: var(--ink); background: #fffdf8; }
+.tabs button.active {
+  background: var(--ink); border-color: var(--ink); color: #f8f2e7; font-weight: 600;
+}
+.pane.pad { padding: 28px 34px 80px; }
+.pane.pad > * { max-width: 1120px; margin-left: auto; margin-right: auto; }
+.pane::-webkit-scrollbar, .log::-webkit-scrollbar, .run-list::-webkit-scrollbar { width: 9px; }
+.pane::-webkit-scrollbar-thumb, .log::-webkit-scrollbar-thumb, .run-list::-webkit-scrollbar-thumb {
+  background: #c9c1b3; border-radius: 99px; border: 2px solid transparent; background-clip: content-box;
+}
+h2 {
+  font-family: var(--serif); font-weight: 500; font-size: 29px; line-height: 1.2;
+  letter-spacing: -.015em; margin: 0 0 10px;
+}
+h3.sub { font-family: var(--mono); font-size: 9.5px; letter-spacing: .12em; color: #8a8375; margin: 26px 0 9px; }
+.hint { color: var(--muted); font-size: 12.5px; line-height: 1.75; max-width: 800px; }
+.hint code { font-family: var(--mono); background: #eee8dc; padding: 1px 5px; border-radius: 4px; font-size: 11px; }
+
+/* ---------- quick task ---------- */
+.quickbar {
+  /* 不能 overflow:hidden：自绘数据源菜单是这里的绝对定位子元素，
+     一旦裁切就会被截成半截；装饰圆环改用背景渐变实现。 */
+  position: relative; max-width: 1120px;
+  background:
+    radial-gradient(circle at calc(100% - 40px) calc(100% + 70px),
+      transparent 0 78px, rgba(239,230,211,.12) 79px 80px,
+      transparent 81px 106px, rgba(239,230,211,.07) 107px 108px, transparent 109px),
+    radial-gradient(circle at 92% 12%, rgba(177,123,69,.35), transparent 28%),
+    linear-gradient(135deg, #122923 0%, #1b4038 55%, #245649 100%);
+  color: #f5efe3; border: 1px solid #14352d; border-radius: 18px;
+  padding: 28px 30px 24px; margin-bottom: 20px; box-shadow: var(--shadow);
+}
+.quick-eyebrow {
+  font-family: var(--mono); font-size: 9px; letter-spacing: .16em;
+  text-transform: uppercase; color: #d8ad7c; margin-bottom: 10px;
+}
+.quickbar h2 {
+  color: #fffaf0; font-size: 32px; margin-bottom: 6px; position: relative; z-index: 1;
+}
+.quickbar h2 em { font-style: normal; color: #e5b887; }
+.quickbar .hint { color: #c9d2c8; max-width: 720px; position: relative; z-index: 1; }
+.quickbar .hint b { color: #f4dfc4; }
+.quickbar textarea {
+  position: relative; z-index: 1; margin-top: 16px; min-height: 88px;
+  background: #fffdf8; color: var(--ink); border: 0; border-radius: 11px;
+  padding: 13px 15px; font-size: 14px; box-shadow: inset 0 1px 0 rgba(0,0,0,.04);
+}
+.quickbar textarea:focus { outline: 2px solid #d9ad78; border-color: transparent; }
+/* 语音输入：浏览器原生 Web Speech API，中文识别，结果追加到需求框 */
+.quick-voice { position: relative; z-index: 2; display: flex; align-items: center; gap: 9px; margin-top: 9px; flex-wrap: wrap; }
+.voice-btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
+  border-radius: 999px; border: 1px solid rgba(239,230,211,.28);
+  background: rgba(255,255,255,.08); color: #f5efe3; font-size: 12px; cursor: pointer;
+}
+.voice-btn:hover { background: rgba(255,255,255,.16); }
+.voice-btn.on { background: #e3b57e; border-color: #e3b57e; color: #1b2a24; font-weight: 600; }
+.voice-btn:disabled { opacity: .45; cursor: not-allowed; }
+.voice-icon { width: 13px; height: 13px; display: inline-block; flex: none; }
+.voice-btn.on .voice-icon { animation: pulse 1.1s infinite; }
+.voice-status { font-size: 11.5px; color: #b9c5ba; }
+.voice-status.err { color: #f0b4a8; }
+/* z-index 必须高于后面的 .quickup / .quickex / .quick-foot（都是 1），
+   否则菜单会被这些兄弟层盖住，看起来像文字叠在一起。 */
+.quickrow { position: relative; z-index: 5; margin-top: 12px; }
+.quickrow select {
+  background: rgba(255,255,255,.08); color: #f5efe3; border: 1px solid rgba(239,230,211,.24);
+  border-radius: 8px; font-size: 12.5px; max-width: 420px;
+}
+.quickrow select option { color: #1c2521; background: #fffdf8; }
+.quickrow button.primary {
+  background: #e3b57e; border-color: #e3b57e; color: #1b2a24; font-weight: 700;
+  border-radius: 9px; padding: 9px 22px;
+}
+.quickrow button.primary:hover { background: #f0c790; transform: translateY(-1px); }
+.quickex { position: relative; z-index: 1; margin-top: 13px; }
+.quickex button.chip {
+  background: rgba(255,255,255,.07); color: #e4ddd0; border-color: rgba(239,230,211,.2);
+  padding: 4px 10px; font-size: 11px;
+}
+.quickex button.chip:hover { background: rgba(255,255,255,.15); color: #fff; border-color: rgba(239,230,211,.4); }
+.quickup {
+  position: relative; z-index: 1; background: rgba(255,255,255,.06);
+  border: 1px dashed rgba(239,230,211,.25); border-radius: 9px; margin-top: 13px;
+}
+.quickup .uphint { color: #b9c5ba; }
+.quickup .uphint b { color: #f5efe3; }
+.quickup label.upbtn { border-color: rgba(239,230,211,.3); color: #f5efe3; background: rgba(255,255,255,.08); }
+.quickup label.upbtn:hover { background: rgba(255,255,255,.14); }
+.quick-foot {
+  position: relative; z-index: 1; margin-top: 12px; padding-top: 11px;
+  border-top: 1px solid rgba(239,230,211,.14); font-size: 10.5px; color: #aebcaf;
+  display: flex; gap: 14px; flex-wrap: wrap;
+}
+.quick-foot b { color: #e4ddd0; font-weight: 500; }
+.quickstatus { max-width: 1120px; font-size: 12px; color: var(--muted); margin: 0 auto 14px; }
+.quickstatus.err { color: var(--err); }
+.qhead {
+  font-family: var(--mono); font-size: 9.5px; letter-spacing: .12em; color: #8a8375;
+  text-transform: uppercase; margin: 26px 0 10px; padding-left: 0; border-left: 0;
+}
+#quick-out, .qsect { max-width: 1120px; }
+.quickempty {
+  background: #fbf8f1; border: 1px dashed var(--line-strong); border-radius: 12px;
+  padding: 34px 24px; color: #8a8375; font-size: 12.5px;
+}
+.card { border: 1px solid var(--line); border-radius: 14px; background: #fffdf8; box-shadow: 0 1px 2px rgba(24,33,30,.03); }
+.card > header { background: #faf6ee; border-bottom: 1px solid var(--line); padding: 11px 15px; }
+.cardana, .reading { background: #faf7f0; border-top: 1px solid var(--line); font-size: 12.5px; line-height: 1.8; }
+.cardana b, .reading b { color: var(--accent); }
+.anablock { background: #fffdf8; border: 1px solid var(--line); border-radius: 12px; padding: 14px 15px; }
+.anablock .anatit { font-family: var(--mono); font-size: 9px; letter-spacing: .1em; color: #8a8375; }
+.anablock .anatit b { color: var(--ink); font-family: var(--sans); font-size: 12px; letter-spacing: 0; }
+
+/* ---------- paper form ---------- */
+.form-shell { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 26px; align-items: start; max-width: 1180px; }
+.form { max-width: none; min-width: 0; }
+.form-kicker {
+  font-family: var(--mono); font-size: 9px; letter-spacing: .15em; color: var(--accent-2);
+  text-transform: uppercase; margin-bottom: 7px;
+}
+.form > h2 { max-width: 760px; }
+.form > h2 + .hint { margin-bottom: 20px; }
+.form .group {
+  border: 1px solid var(--line); border-radius: 15px; padding: 20px 22px;
+  margin-bottom: 16px; background: #fffdf8; box-shadow: 0 1px 2px rgba(24,33,30,.025);
+}
+.form .group > h3 {
+  font-family: var(--mono); font-size: 9.5px; letter-spacing: .12em; color: #8a8375;
+  margin: 0 0 15px; display: flex; align-items: center; gap: 8px; text-transform: uppercase;
+}
+.form .group > h3 .tag {
+  font-family: var(--sans); font-size: 10px; letter-spacing: 0; text-transform: none;
+  color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 2px 8px;
+}
+.field label { color: #5e665f; font-size: 11.5px; }
+.field input[type=text], .field input[type=number], .field textarea, .field select {
+  background: #fff; border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 10px;
+  font-size: 13px;
+}
+.field input:focus, .field textarea:focus, .field select:focus {
+  outline: 2px solid rgba(31,79,70,.14); border-color: var(--accent);
+}
+.ms { border-color: var(--line-strong); border-radius: 8px; max-height: 152px; background: #fff; }
+.ms-item:hover { background: #f5f2ea; }
+.ms-item input { accent-color: var(--accent); }
+.ms-count { background: var(--accent-soft); color: var(--accent); }
+.formula {
+  background: #f7f3ea; border: 1px solid var(--line); border-radius: 9px;
+  font-size: 11.5px; color: #37443e; padding: 11px 12px;
+}
+.formula span { color: #7d857e !important; }
+.plan-fixed { background: #f0f6f1; border-color: #c9dbce; border-radius: 9px; }
+.plan-fixed b { color: var(--ok); }
+.plan { background: #fcfaf5; border-color: var(--line); border-radius: 11px; }
+.plan.on { border-color: #a9c8b9; background: #f7fbf8; }
+.plan-head { padding: 11px 14px; }
+.plan-head input { accent-color: var(--accent); }
+.plan-head .hint { color: #8a8375; }
+.presets button { border-radius: 999px; background: #fff; }
+.actions { margin-top: 12px; padding: 2px 0; }
+#submit {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+  border-radius: 10px; padding: 11px 22px; font-size: 13.5px; font-weight: 650;
+}
+#submit:hover { background: #173f38; transform: translateY(-1px); }
+#submit:disabled { opacity: .5; transform: none; }
+.actions .hint { font-size: 11.5px; }
+.treathint { margin: 2px 0 0; font-size: 11.5px !important; line-height: 1.6; max-width: 100%; }
+.treathint.warn { color: #a3541b !important; }
+.src .opt { background: #fcfaf5; border-color: var(--line); border-radius: 11px; }
+.src .opt.on { background: #f4faf6; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.drop { background: #fcfaf5; border-color: #cfc6b5; border-radius: 11px; }
+.drop:hover { border-color: var(--accent); background: #f7fbf8; }
+.done { border-color: #bcd4c3; background: #f1f8f3; border-radius: 11px; }
+.done b { color: var(--ok); }
+.bundle { background: #fffdf8; border-color: var(--line); border-radius: 12px; }
+.bundle-links .linkbtn { background: #fff; }
+.linkbtn { border-color: var(--line); border-radius: 7px; color: var(--accent); }
+.linkbtn:hover { border-color: var(--accent); background: #fffdf8; }
+
+/* blueprint */
+.blueprint { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 9px; }
+.bp-card {
+  background: #1c2621; color: #efe9dc; border-radius: 16px; padding: 19px 18px 17px;
+  box-shadow: 0 16px 40px rgba(24,33,30,.12);
+}
+.bp-kicker { font-family: var(--mono); font-size: 8.5px; letter-spacing: .16em; color: #d2a878; text-transform: uppercase; }
+.bp-card h3 { font-family: var(--serif); font-size: 22px; font-weight: 500; margin: 5px 0 3px; color: #fffaf0; }
+.bp-sub { font-size: 10.5px; line-height: 1.55; color: #aebcaf; margin: 0 0 13px; }
+.bp-formula {
+  font-family: var(--mono); font-size: 10px; line-height: 1.7; color: #e9e1d2;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(239,230,211,.14);
+  border-radius: 9px; padding: 10px 11px; min-height: 54px;
+}
+.bp-formula span { color: #9fb0a3 !important; }
+.bp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 11px; }
+.bp-grid > div { background: rgba(255,255,255,.045); border: 1px solid rgba(239,230,211,.08); border-radius: 7px; padding: 7px 8px; }
+.bp-grid span { display: block; font-family: var(--mono); font-size: 7.5px; letter-spacing: .08em; color: #95a397; text-transform: uppercase; }
+.bp-grid b { display: block; font-size: 10.5px; font-weight: 500; color: #f2ecdf; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-plan { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 11px; }
+.bp-chip { font-size: 9px; color: #d9e2d8; background: rgba(255,255,255,.07); border: 1px solid rgba(239,230,211,.12); border-radius: 999px; padding: 2px 7px; }
+.bp-check-title {
+  font-family: var(--mono); font-size: 8px; letter-spacing: .12em; color: #95a397;
+  text-transform: uppercase; margin: 14px 0 6px;
+}
+.bp-checks { list-style: none; margin: 0; padding: 0; }
+.bp-checks li { display: flex; gap: 7px; font-size: 10px; line-height: 1.45; color: #b9c6ba; padding: 4px 0; border-bottom: 1px dotted rgba(239,230,211,.1); }
+.bp-checks li:last-child { border-bottom: 0; }
+.bp-checks .ck { color: #7f9a86; font-family: var(--mono); font-size: 11.5px; font-weight: 700; line-height: 1.25; }
+.bp-checks .ok .ck { color: #a9d8b7; }
+.bp-checks .warn .ck { color: #e0ad72; }
+.bp-tip { margin-top: 11px; padding-top: 10px; border-top: 1px solid rgba(239,230,211,.12); font-size: 9px; line-height: 1.55; color: #95a397; }
+.bp-tip code { color: #d9c6a8; background: rgba(255,255,255,.07); padding: 1px 3px; border-radius: 3px; }
+.bp-mini {
+  display: flex; align-items: center; gap: 7px; font-size: 9.5px; color: #7d857e;
+  background: #fbf8f1; border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px;
+}
+.bp-mini-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+
+/* data health */
+.data-health { margin-top: 13px; border: 1px solid var(--line); border-radius: 12px; background: #fffdf8; padding: 12px 14px; }
+.dh-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font-size: 12px; }
+.dh-head b { font-weight: 650; }
+.dh-head span { font-family: var(--mono); font-size: 9.5px; color: var(--muted); }
+.dh-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.dh-pill { font-size: 10px; background: #f5f1e8; border: 1px solid var(--line); border-radius: 999px; padding: 3px 8px; color: var(--muted); }
+.dh-pill b { color: var(--ink); font-weight: 600; }
+.dh-missing { margin-top: 9px; font-size: 10.5px; color: var(--muted); line-height: 1.55; }
+.dh-missing .mbar { display: inline-block; width: 42px; height: 4px; border-radius: 99px; background: #eee7da; margin: 0 5px; vertical-align: middle; overflow: hidden; }
+.dh-missing .mbar i { display: block; height: 100%; background: var(--accent-2); }
+.dh-roles { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px; }
+.dh-role { font-family: var(--mono); font-size: 8.5px; background: var(--accent-soft); color: var(--accent); border-radius: 4px; padding: 2px 5px; }
+
+/* paper summary */
+.paper-summary {
+  display: none; flex: 0 0 auto; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 11px 22px; background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.paper-summary.on { display: flex; }
+.ps-run { display: flex; flex-direction: column; gap: 1px; }
+.ps-run span { font-family: var(--mono); font-size: 7.5px; letter-spacing: .12em; color: #8a8375; }
+.ps-run b { font-family: var(--mono); font-size: 10px; font-weight: 500; }
+.ps-metrics { display: flex; gap: 16px; flex-wrap: wrap; }
+.ps-metric { display: flex; align-items: baseline; gap: 4px; }
+.ps-metric b { font-family: var(--serif); font-size: 20px; font-weight: 500; }
+.ps-metric span { font-size: 9px; color: #8a8375; }
+.ps-actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.ps-actions .linkbtn { font-size: 10px; padding: 4px 8px; }
+#pane-paper { background: #efeae0; }
+.pdftools { background: #fbf8f1; border-bottom: 1px solid var(--line); padding: 8px 18px; }
+.pdfbody { background: #e9e4d9; }
+.pdfempty { color: #7d857e; }
+.pdfempty .t { font-family: var(--serif); font-size: 20px; color: var(--ink); font-weight: 500; }
+
+/* tables / charts */
+.pane.pad .card { margin-bottom: 16px; }
+table { font-size: 11.5px; }
+th, td { padding: 8px 11px; border-bottom: 1px solid #eee9df; }
+thead th { background: #faf6ee; color: #7d857e; font-family: var(--mono); font-size: 8.5px; letter-spacing: .03em; }
+tr:hover td { background: #fcfaf5; }
+.figbox { background: #fffdf8; }
+.figctl { background: #faf7f0; }
+pre.json { background: #1c2621; color: #e5ddcf; border-color: #2e3a34; border-radius: 12px; }
+pre.json::selection { background: #3c5a4c; }
+#pane-results .hint, #pane-tables .hint { max-width: 1000px; }
+.pane-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 18px; border-bottom: 1px solid var(--line); padding-bottom: 13px; margin-bottom: 16px; }
+.pane-head .kicker { font-family: var(--mono); font-size: 8.5px; letter-spacing: .14em; color: var(--accent-2); text-transform: uppercase; margin-bottom: 3px; }
+.pane-head h2 { font-size: 27px; margin: 0; }
+.pane-head p { margin: 0; font-size: 11.5px; color: var(--muted); max-width: 460px; text-align: right; }
+#pane-about h2 { font-size: 30px; }
+#pane-about .kv { grid-template-columns: 130px 1fr; gap: 9px 18px; font-size: 12.5px; }
+#pane-about .kv div:nth-child(odd) { font-family: var(--mono); font-size: 9px; letter-spacing: .06em; color: #8a8375; text-transform: uppercase; padding-top: 2px; }
+
+/* misc */
+.toast-note { position: fixed; right: 24px; bottom: 24px; z-index: 50; background: var(--ink); color: #f7f2e8; padding: 10px 14px; border-radius: 9px; font-size: 11.5px; box-shadow: var(--shadow); opacity: 0; transform: translateY(6px); transition: .2s ease; pointer-events: none; }
+.toast-note.show { opacity: 1; transform: none; }
+@media (max-width: 1180px) {
+  .form-shell { grid-template-columns: 1fr; }
+  .blueprint { position: static; display: grid; grid-template-columns: 1fr 1fr; }
+  .bp-mini { align-self: start; }
+  .bp-card { grid-row: span 2; }
+}
+@media (max-width: 900px) {
+  main { grid-template-columns: 1fr; }
+  aside { display: none; }
+  .tabs { padding: 0 16px; }
+  .pane.pad { padding: 20px 18px 70px; }
+  .header-note { display: none; }
+  .quickbar { padding: 22px 20px; border-radius: 14px; }
+  .quickbar h2 { font-size: 26px; }
+  .blueprint { grid-template-columns: 1fr; }
+  .bp-card { grid-row: auto; }
+}
+@media (max-width: 620px) {
+  header { padding: 0 14px; height: 60px; gap: 8px; }
+  .brand-copy span { display: none; }
+  .brand-copy b { font-size: 18px; }
+  #run { padding: 7px 10px; font-size: 11px; }
+  .header-note { display: none; }
+  .tabs button { padding: 6px 10px; font-size: 11px; }
+  .pane.pad > * { max-width: none; }
+  .grid2, .grid3 { grid-template-columns: 1fr; }
+  .form .group { padding: 16px 15px; }
+  .paper-summary { gap: 10px; padding: 9px 14px; }
+  .ps-metrics { gap: 10px; }
+  .ps-actions { width: 100%; margin-left: 0; }
+}
+
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <i class="brand-mark" aria-hidden="true"></i>
+    <div class="brand-copy"><b>econlab</b><span>empirical research workspace · evidence first</span></div>
+  </div>
+  <div class="spacer"></div>
+  <span class="header-note">数据 → 设定 → 可复核论文</span>
+  <span class="chip" id="status">未开始</span>
+  <a id="dl" style="display:none"><button class="ghost" type="button">下载 PDF</button></a>
+  <button id="run">生成论文</button>
+</header>
+
+<main>
+  <aside>
+    <div class="block run-block">
+      <div class="block-head"><h3>最近运行</h3><button class="mini" id="runs-refresh" type="button">刷新</button></div>
+      <div class="run-list" id="run-list"><div class="run-empty">正在读取…</div></div>
+    </div>
+    <div class="block">
+      <div class="block-head"><h3>流水线</h3><span class="live-dot" id="live-dot"></span></div>
+      <ul class="steps" id="steps">
+        <li><i class="dot"></i><span class="step-title">等待运行</span></li>
+      </ul>
+    </div>
+    <div class="logwrap">
+      <div class="block" style="border-bottom:1px solid var(--line)"><h3 style="margin:0">运行日志</h3></div>
+      <pre class="log" id="log"></pre>
+    </div>
+  </aside>
+
+  <section>
+    <nav class="tabs">
+      <button data-pane="quick" class="active">快速任务</button>
+      <button data-pane="new">新建任务</button>
+      <button data-pane="paper">论文 PDF</button>
+      <button data-pane="tables">图表</button>
+      <button data-pane="results">结果 JSON</button>
+      <button data-pane="about">说明</button>
+    </nav>
+
+    <div class="pane pad active" id="pane-quick">
+      <div class="quickbar">
+        <div class="quick-eyebrow">QUICK LOOK · 先看数据，再写论文</div>
+        <h2>一句话，先把数据<em>看清楚</em>。</h2>
+        <p class="hint">描述统计、分布、相关、趋势、分组、回归——直接出表和图。<b>不生成 PDF / Word / do 文件</b>，也不会写进论文。</p>
+        <textarea id="quick-prompt" placeholder="例如：对这个数据做一个描述性统计"></textarea>
+        <div class="quick-voice">
+          <button type="button" class="voice-btn" id="quick-voice-btn" aria-pressed="false" title="说出你的分析需求">
+            <svg class="voice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="9" y="2" width="6" height="12" rx="3"></rect>
+              <path d="M5 10a7 7 0 0 0 14 0"></path>
+              <line x1="12" y1="17" x2="12" y2="22"></line>
+              <line x1="8" y1="22" x2="16" y2="22"></line>
+            </svg>
+            <span id="quick-voice-label">语音输入</span>
+          </button>
+          <span class="voice-status" id="quick-voice-status">点击后说中文，识别在本机完成，不联网</span>
+        </div>
+        <div class="quickrow">
+          <div class="qsel" id="quick-source-wrap">
+            <button type="button" class="qsel-btn" id="quick-source-btn">内置示例 · 用户面板示例.csv</button>
+            <div class="qsel-menu" id="quick-source-menu" hidden></div>
+            <select id="quick-source" hidden><option value="demo">内置示例 · 用户面板示例.csv</option></select>
+          </div>
+          <span class="sp"></span>
+          <button class="primary" id="quick-run">运行</button>
+        </div>
+        <div class="quickup" id="quick-up">
+          <label class="upbtn" for="quick-file">上传我的数据</label>
+          <input type="file" id="quick-file" accept=".csv,.tsv,.tab,.dta,.xls,.xlsx" hidden>
+          <span class="uphint" id="quick-up-info">CSV / DTA / XLSX（≤200 MB），也可以把文件直接拖到这里；上传后自动切到这份数据，不必再选列。</span>
+        </div>
+        <div class="quickex" id="quick-ex">
+          <button class="chip" data-p="对这个数据做一个描述性统计">描述性统计</button>
+          <button class="chip" data-p="看看主要变量的分布">变量分布</button>
+          <button class="chip" data-p="变量之间的相关性">相关系数</button>
+          <button class="chip" data-p="主要指标随年份的变化趋势">时间趋势</button>
+          <button class="chip" data-p="按政策地区分组比较各变量均值">分组比较</button>
+          <button class="chip" data-p="劳动供给对收入对数的影响">简单回归</button>
+        </div>
+        <div class="quick-foot"><span><b>本地计算</b> · 数据不出本机</span><span>结果可核对 · 需要成稿请走「新建任务」</span></div>
+      </div>
+      <p class="quickstatus" id="quick-status"></p>
+      <div class="qsect">
+        <h3 class="qhead">输出结果</h3>
+        <div id="quick-out"><div class="quickempty">还没有结果。在上面写一句需求，点「运行」。</div></div>
+      </div>
+      <div class="qsect" id="quick-ana-wrap" style="display:none">
+        <h3 class="qhead">结果分析</h3>
+        <div id="quick-ana"></div>
+      </div>
+    </div>
+
+    <div class="pane pad" id="pane-new">
+      <div class="form-shell">
+      <div class="form">
+        <div class="form-kicker">PAPER WORKFLOW · 可复核论文</div>
+        <h2>把研究设计，变成一篇可复核的论文。</h2>
+        <p class="hint">
+          标题、变量名会写进摘要与全部章节；<b>模型设定</b>决定论文里跑哪几个回归、表格有哪几列。
+          右侧的「研究蓝图」会随设定实时更新——提交前先看一遍。
+        </p>
+
+        <div id="done-bar" class="done" style="display:none"></div>
+
+        <!-- 输入方式一：用一段话说明变量与分析意图，解析后回填到下面的表单。
+             解析只写设计、不跑估计；用户在表单里核对/修改后再照常提交。 -->
+        <details class="adv" id="brief-box" open>
+          <summary>① 用一句话描述研究（自动填入下面的设定，可再修改）</summary>
+          <div style="margin-top:10px">
+            <textarea id="brief-text" rows="4" placeholder="例如：以创新质量为被解释变量，合作研发为核心解释变量，控制企业规模和企业年龄，加入企业和年份固定效应。做基准回归和按东中西部划分的异质性，用合作广度替换核心解释变量做稳健性，并检验研发人员占比的中介作用。"></textarea>
+            <div class="quickrow" style="margin-top:8px">
+              <span class="hint" id="brief-source-hint">将按当前数据源识别变量</span>
+              <span class="sp"></span>
+              <button class="ghost small" id="brief-parse">识别并填入</button>
+            </div>
+            <div id="brief-feedback" class="hint" style="margin-top:10px"></div>
+          </div>
+        </details>
+
+        <!-- 组件调度：每个实证模块是独立工作流，中枢按这里（或上面的文字）调动。
+             默认"完整论文"；只勾几个就走速览路径，不出 PDF。 -->
+        <details class="adv" id="component-box" style="margin-top:10px">
+          <summary>② 要跑哪些实证组件（默认全部＝完整论文；只勾几个＝速览）</summary>
+          <div style="margin-top:10px">
+            <div class="quickrow" style="margin-bottom:8px">
+              <button class="ghost small" id="comp-all" type="button">全部组件（完整论文）</button>
+              <button class="ghost small" id="comp-none" type="button">清空</button>
+            </div>
+            <div id="comp-list" class="comp-list"></div>
+            <div class="hint" id="comp-hint" style="margin-top:8px">勾选后点下面的「只跑所选组件（速览）」，或保持默认走完整论文。</div>
+          </div>
+        </details>
+
+        <h2 style="margin-top:18px">① 逐项勾选（也可以直接改上面填入的设定）</h2>
+
+        <!-- 复现包：论文 PDF / Word / Stata do / 分析面板。跑完之后常驻在右栏，
+             不用再切到别的标签页去找文件。 -->
+        <div class="bundle" id="bundle" style="display:none">
+          <div class="bundle-h">
+            <b>复现文件</b>
+            <span class="muted" id="bundle-run"></span>
+          </div>
+          <div class="bundle-links" id="bundle-links"></div>
+          <div class="bundle-tip">Stata do 文件里的路径是相对的：把 panel.csv 和它放在同一目录即可直接跑。</div>
+        </div>
+
+        <div class="group">
+          <h3>研究设定</h3>
+          <div class="grid2">
+            <div class="field full">
+              <label for="f-title">研究题目</label>
+              <input id="f-title" type="text" value="合作研发与企业创新质量：基于企业—年份面板的实证研究" />
+            </div>
+            <div class="field">
+              <label for="f-kind">研究设计</label>
+              <select id="f-kind">
+                <option value="panel">面板回归：指定因变量、控制变量与固定效应</option>
+                <option value="did">双重差分：一次性政策冲击</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="f-unit">分析单位</label>
+              <select id="f-unit">
+                <option>企业</option><option>家庭</option><option>个人</option>
+                <option>专利</option><option>县</option><option>地级市</option><option>省份</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="f-keylabel">核心解释变量在文中的叫法</label>
+              <input id="f-keylabel" type="text" placeholder="留空则用列名" />
+            </div>
+            <div class="field">
+              <label for="f-outlabel">因变量在文中的叫法</label>
+              <input id="f-outlabel" type="text" placeholder="留空则用列名" />
+            </div>
+          </div>
+          <div class="grid2" id="did-fields" style="display:none;margin-top:12px">
+            <div class="field">
+              <label for="f-policy">政策名称</label>
+              <input id="f-policy" type="text" value="地方产业扶持政策" />
+            </div>
+            <div class="field">
+              <label for="f-year">政策实施年份</label>
+              <input id="f-year" type="number" value="2014" min="1900" max="2100" />
+            </div>
+          </div>
+        </div>
+
+        <div class="group" id="panel-design">
+          <h3>模型设定 <span class="tag">必做分析用什么变量</span></h3>
+          <div class="grid2">
+            <div class="field">
+              <label for="v-outcome">因变量（被解释变量）<span style="color:#b91c1c">*</span></label>
+              <select id="v-outcome"></select>
+            </div>
+            <div class="field">
+              <label for="v-cluster">标准误聚类层级（可不选）</label>
+              <select id="v-cluster"></select>
+              <div class="hint">聚类不是必填项：不选即用异方差稳健（HC1）标准误。有面板结构时通常聚到个体；不同设定的结果会自动并列成一节，另存一份单独的比较 PDF。</div>
+            </div>
+          </div>
+          <div class="grid2" style="margin-top:12px">
+            <div class="field">
+              <label for="v-key">核心解释变量（可多选，先选的作为主系数）<span style="color:#b91c1c">*</span><span class="ms-count" id="v-key-cnt"></span></label>
+              <div class="ms" id="v-key" data-multi="1"></div>
+            </div>
+            <div class="field">
+              <label for="v-controls">控制变量（可多选，可空）<span class="ms-count" id="v-controls-cnt"></span></label>
+              <div class="ms" id="v-controls" data-multi="1"></div>
+            </div>
+          </div>
+          <div class="grid2" style="margin-top:12px">
+            <div class="field">
+              <label for="v-fe">固定效应（可多选，可空）<span class="ms-count" id="v-fe-cnt"></span></label>
+              <div class="ms" id="v-fe" data-multi="1"></div>
+            </div>
+            <div class="field">
+              <label for="v-weight">权重（可空）</label>
+              <select id="v-weight"></select>
+            </div>
+          </div>
+          <details class="adv">
+            <summary>样本区间（可选）</summary>
+            <div class="grid2" style="margin-top:10px">
+              <div class="field">
+                <label for="v-ymin">起始年份</label>
+                <input id="v-ymin" type="number" placeholder="不限" />
+              </div>
+              <div class="field">
+                <label for="v-ymax">截止年份</label>
+                <input id="v-ymax" type="number" placeholder="不限" />
+              </div>
+            </div>
+          </details>
+          <div class="formula" id="formula" style="margin-top:12px">（先在下面选数据来源）</div>
+        </div>
+
+        <div class="group" id="analysis-plan">
+          <h3>分析方案 <span class="tag">必做的自动跑；选择性的按研究目的勾选</span></h3>
+
+          <div class="plan-fixed">
+            <b>描述性统计</b><span>均值、标准差、极值、中位数；核心解释变量是 0/1 时附两组比较与 t 值</span>
+          </div>
+          <div class="plan-fixed">
+            <b>OLS 基准回归</b><span>混合 OLS → 加控制变量 → 加固定效应 → 换聚类，四列递进，混合 OLS 单独成列</span>
+          </div>
+          <p class="hint" style="margin:10px 0 0">
+            下面四项是按研究目的选的。不勾选就不会出现在论文里，勾了但数据不支持（例如某组核心变量被固定
+            效应完全吸收）会在正文里说明原因，而不是静默少一列。
+          </p>
+
+          <div class="plan" id="plan-did">
+            <label class="plan-head" for="p-did">
+              <input type="checkbox" id="p-did" />
+              <span>双重差分 DID</span>
+              <span class="hint">需要一次外生政策冲击</span>
+            </label>
+            <div class="plan-body">
+              <div class="grid2">
+                <div class="field">
+                  <label for="d-treat">处理组指示列（0/1）</label>
+                  <select id="d-treat"></select>
+                  <p class="hint treathint" id="d-treat-hint"></p>
+                </div>
+                <div class="field">
+                  <label for="d-year">政策实施年份</label>
+                  <input id="d-year" type="number" min="1900" max="2100" value="2013" />
+                  <p class="hint treathint" id="d-year-hint"></p>
+                </div>
+                <div class="field">
+                  <label for="d-window">事件窗口 ±k 年</label>
+                  <input id="d-window" type="number" min="1" max="10" value="3" />
+                </div>
+                <div class="field">
+                  <label for="d-placebo">安慰剂重抽次数</label>
+                  <input id="d-placebo" type="number" min="0" max="500" value="40" />
+                </div>
+              </div>
+              <p class="hint" style="margin-top:8px">
+                会生成：静态 DID（不含/含控制变量两列）→ 事件研究表与动态效应图（含平行趋势判断）→
+                安慰剂检验的系数分布图。样本超过 30 万行时重抽次数会自动压低，正文会注明实际次数。
+              </p>
+            </div>
+          </div>
+
+          <div class="plan" id="plan-mech">
+            <label class="plan-head" for="p-mech">
+              <input type="checkbox" id="p-mech" />
+              <span>中介机制检验</span>
+              <span class="hint">三步法 + Sobel，回答"经由什么渠道"</span>
+            </label>
+            <div class="plan-body">
+              <div class="field">
+                <label for="m-vars">中介变量（可多选；最多两张表，多余的只报数）<span class="ms-count" id="m-vars-cnt"></span></label>
+                <div class="ms" id="m-vars" data-multi="1"></div>
+              </div>
+              <p class="hint" style="margin-top:8px">
+                每个中介变量生成三列：总效应 <code>c</code>、路径 <code>a</code>、直接效应 <code>c′</code> 与
+                路径 <code>b</code>，并报告 <code>a×b</code>、占总效应的比例与 Sobel z 值。三步法要求三个方程用同一个样本，
+                中介变量缺失的观测会被一并剔除。
+              </p>
+            </div>
+          </div>
+
+          <div class="plan" id="plan-het">
+            <label class="plan-head" for="p-het">
+              <input type="checkbox" id="p-het" />
+              <span>异质性分析</span>
+              <span class="hint">预设四类 + 自定义分组</span>
+            </label>
+            <div class="plan-body">
+              <div class="presets" id="het-presets"></div>
+              <div id="het-rows"></div>
+              <button class="ghost small" id="het-add" type="button" style="margin-top:8px">+ 添加分组变量</button>
+              <p class="hint" style="margin-top:8px">
+                0/1 变量按取值拆分；连续变量按中位数、均值或你填的阈值拆分，左右标签可自己写。
+                每组单独估计主设定，分组后样本变小、标准误变大，正文会比较系数差距并给出近似 z 值。
+              </p>
+            </div>
+          </div>
+
+          <div class="plan" id="plan-rob">
+            <label class="plan-head" for="p-rob">
+              <input type="checkbox" id="p-rob" />
+              <span>稳健性分析</span>
+              <span class="hint">换指标、换样本、换方法</span>
+            </label>
+            <div class="plan-body">
+              <div class="presets" id="rob-presets"></div>
+              <div id="rob-rows"></div>
+              <button class="ghost small" id="rob-add" type="button" style="margin-top:8px">+ 添加一项检验</button>
+              <p class="hint" style="margin-top:8px">
+                第 (1) 列永远是基准设定。换了因变量或核心变量的列量级不可比，正文只报系数不换算比例；
+                2SLS 会同时报告第一阶段 F 值，低于 10 时正文会提示弱工具。
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <h2>② 数据从哪里来</h2>
+        <div class="group">
+          <h3>数据来源</h3>
+          <div class="src">
+            <div class="opt on" data-src="synthetic">
+              <input type="radio" name="src" value="synthetic" checked />
+              <div><b>内置示例数据</b><span>2 500 家企业 × 10 年的合成面板，不需要文件；用来先把流程跑通。</span></div>
+            </div>
+            <div class="opt" data-src="upload">
+              <input type="radio" name="src" value="upload" />
+              <div><b>上传我的数据</b><span>CSV / DTA / XLSX，≤200 MB。上传后按上面的设定直接读数，不需要再逐列映射。</span></div>
+            </div>
+          </div>
+
+          <div id="upload-box" style="display:none">
+            <div class="drop" id="drop">
+              把文件拖到这里，或 <b>点击选择文件</b><br />
+              <span style="font-size:12px">csv / tsv / dta / xlsx，最大 200 MB</span>
+            </div>
+            <input type="file" id="file" accept=".csv,.tsv,.tab,.dta,.xlsx,.xls" style="display:none" />
+            <div id="file-info" class="hint" style="margin-top:10px"></div>
+            <div id="data-health" class="data-health" style="display:none"></div>
+            <div id="preview" class="preview" style="display:none"></div>
+
+            <div id="mapping-box" style="display:none">
+              <div style="margin-top:16px;font-size:13px;font-weight:600">双重差分需要再指定四个角色</div>
+              <div class="mapgrid" id="mapgrid"></div>
+              <details class="adv">
+                <summary>高级映射（中介 / 地区 / 城乡 / 教育 / 权重 / D）</summary>
+                <div class="mapgrid" id="mapgrid-adv" style="margin-top:10px"></div>
+              </details>
+              <div class="err-box" id="map-err"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button id="submit">开始生成论文</button>
+          <button id="submit-components" class="ghost" title="只跑勾选的组件，出表格+系数图+分析文字，不出 PDF">只跑所选组件（速览）</button>
+          <span class="hint" id="submit-hint">三步子进程：整理数据 → 逐列估计 → 渲染表格与 PDF。约 20 秒到几分钟，取决于样本量。</span>
+        </div>
+        <div id="component-out" style="margin-top:16px"></div>
+        <div class="err-box" id="form-err"></div>
+      </div>
+      <aside class="blueprint" aria-label="研究蓝图">
+        <div class="bp-card">
+          <div class="bp-kicker">RESEARCH BLUEPRINT</div>
+          <h3>研究蓝图</h3>
+          <p class="bp-sub">设定一变，这里同步更新。提交前先看一遍。</p>
+          <div class="bp-formula" id="bp-formula">先选择数据与变量。</div>
+          <div class="bp-grid">
+            <div><span>设计</span><b id="bp-kind">面板回归</b></div>
+            <div><span>预计篇幅</span><b id="bp-pages">6–8 页</b></div>
+            <div><span>固定效应</span><b id="bp-fe">未选</b></div>
+            <div><span>聚类</span><b id="bp-cluster">未选</b></div>
+          </div>
+          <div class="bp-plan" id="bp-plan"></div>
+          <div class="bp-check-title">提交前检查</div>
+          <ul class="bp-checks" id="bp-checks"></ul>
+          <div class="bp-tip">正文数字来自 <code>results/*.json</code>；勾了但跑不出的列会在正文解释原因。</div>
+        </div>
+        <div class="bp-mini"><i class="bp-mini-dot"></i><span id="bp-data">数据：内置示例</span></div>
+      </aside>
+      </div>
+    </div>
+
+    <div class="pane" id="pane-paper">
+      <div class="paper-summary" id="paper-summary"></div>
+      <div class="pdftools">
+        <span class="name" id="pdf-name">尚未生成论文</span>
+        <span class="spacer"></span>
+        <a id="pdf-open" class="linkbtn" target="_blank" rel="noopener" style="display:none">新标签页打开</a>
+        <a id="pdf-word" class="linkbtn" style="display:none">下载 Word</a>
+        <a id="pdf-dl" class="linkbtn" style="display:none">下载 PDF</a>
+      </div>
+      <div class="pdfbody">
+        <iframe id="pdf" title="论文预览"></iframe>
+        <div class="pdfempty" id="pdf-empty">
+          <div class="t" id="pdf-empty-t">还没有可预览的论文</div>
+          <div class="why" id="pdf-empty-why">在「新建任务」里设定好变量与数据，点「开始生成论文」。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane pad" id="pane-tables">
+      <div class="pane-head"><div><div class="kicker">RESULT GALLERY</div><h2>图表和分析</h2></div><p>按论文实证流程排列；每个数字都带 claim id。</p></div>
+      <p class="hint" id="tables-hint">运行后这里按<b>论文实证流程</b>依次展示表格与交互图（变量与描述统计 → 基准回归 → 推断口径 → 事件研究与安慰剂 → 机制 → 异质性 → 稳健性），图表不分组混排。表格中每个数字下方的小字是 claim id，对应 <code>tables/*.values.json</code> 中的一条记录。</p>
+      <div id="charts-meta"></div>
+      <div id="charts" class="charts"></div>
+    </div>
+
+    <div class="pane pad" id="pane-results">
+      <div class="pane-head"><div><div class="kicker">EVIDENCE LEDGER</div><h2>结果 JSON</h2></div><p>系数、标准误、p 值、样本量、公式与内容哈希。</p></div>
+      <p class="hint">每张表的原始估计结果。正文中的数字全部来自这些文件。</p>
+      <pre class="json" id="results">（尚未运行）</pre>
+    </div>
+
+    <div class="pane pad" id="pane-about">
+      <h2>这个页面在做什么</h2>
+      <p class="hint">
+        在「新建任务」里写题目、定模型（因变量 / 核心解释变量 / 控制变量 / 固定效应 / 聚类），选数据来源，
+        点「开始生成论文」，会依次跑三个子进程：
+        ① 整理数据（示例走内置生成器，上传数据按你的设定选列、改名、列表删除）；
+        ② 逐列估计，每个系数由 SDK 写进 <code>results/*.json</code>；
+        ③ 渲染 booktabs 表格与系数图，组装正文并编译 PDF，最后跑一道验核门禁。
+      </p>
+      <p class="hint">
+        「快速任务」标签不写论文：写一句话（要描述统计、分布、相关、趋势、分组还是回归），
+        直接出图表。页面分成<b>输出结果</b>（表格与图）和<b>结果分析</b>（文字）两段，分析按卡片对应，
+        以「分析：」开头。数据可以点「上传我的数据」或直接把文件拖进虚线框，上传后自动切过去。
+        「图表」标签里论文的每张表、每张图下面同样跟着一段「分析：」，与 PDF 里的论述同源。
+      </p>
+
+      <h3 class="sub">结果在哪里</h3>
+      <div class="kv">
+        <div>论文</div><div>「论文 PDF」标签，或运行目录下 <code>runs/&lt;id&gt;/paper/main.pdf</code>。</div>
+        <div>可编辑源文件</div><div><code>runs/&lt;id&gt;/paper/main.tex</code> 与 <code>tables/*.tex</code>，可直接放进自己的 LaTeX 工程。</div>
+        <div>数字</div><div><code>runs/&lt;id&gt;/results/*.json</code>（系数、标准误、p、N、公式、内容哈希），页面「结果 JSON」标签是它的摘要。</div>
+        <div>数据</div><div><code>runs/&lt;id&gt;/data/panel.csv</code>（整理后的分析样本）与 <code>panel_info.json</code>（列映射）。</div>
+      </div>
+
+      <h3 class="sub">两种研究设计</h3>
+      <div class="kv">
+        <div>面板回归</div><div>y ~ 核心解释变量 + 控制变量 | 固定效应，逐列加入；再按分组变量做异质性，用缩尾与替换因变量做稳健性。适用于「X 与 Y 是否相关、有多大」这类问题。</div>
+        <div>双重差分</div><div>固定协议：treat × post 四列表、事件研究、机制、异质性、稳健性、500 次置换检验。适用于「一次性政策冲击」。</div>
+      </div>
+
+      <h3 class="sub">为什么数字可信</h3>
+      <div class="kv">
+        <div>正文数字</div><div>没有一个是手写的。每处数字都通过 claim id 从 <code>results/*.json</code> 读取。</div>
+        <div>可复现</div><div>同一份数据连续跑两次，<code>content_sha256</code> 完全一致。</div>
+        <div>门禁</div><div>编译失败、页数不足、交叉引用未定义、claim 找不到、表格未插入正文，任一触发都会让这一步失败。</div>
+      </div>
+
+      <h3 class="sub">命令行等价操作</h3>
+      <pre class="json">python scripts/prepare_generic.py --dataset &lt;文件&gt; --design runs/&lt;id&gt;/design.json \
+    --out runs/&lt;id&gt;/data/panel.csv --info runs/&lt;id&gt;/data/panel_info.json
+python scripts/estimate_generic.py --panel runs/&lt;id&gt;/data/panel.csv \
+    --info runs/&lt;id&gt;/data/panel_info.json --out runs/&lt;id&gt;/results
+python scripts/build_paper.py --results runs/&lt;id&gt;/results --out runs/&lt;id&gt;/paper \
+    --study runs/&lt;id&gt;/study.json --design runs/&lt;id&gt;/design.json</pre>
+
+      <h3 class="sub">当前边界</h3>
+      <p class="hint">
+        面板回归报的是条件相关，不是因果效应：设计里没有外生冲击，正文会明确写出这一点，而不是把 OLS 说成效应。
+        识别策略一节按「固定效应 + 条件独立假设」组织；勾了 2SLS 时会另出<b>表 4s</b>，
+        报 Anderson 规范相关性 LM（检验不可识别）与 Cragg–Donald Wald F（检验弱工具，Stock–Yogo 10% 临界值 16.38）。
+        工具多于一个时真正的 CD 是最小特征值，本工具这一行留空、表注写明需用 <code>ivreg2</code> 复核，不填近似值。
+        RDD 与交错采纳（staggered）仍未实现。
+        接上 LLM 后替换的是「谁写这些脚本与设定」，执行器、SDK 契约、表格渲染、验核门禁都不变。
+      </p>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const el = {
+  run: $("#run"), status: $("#status"), steps: $("#steps"), log: $("#log"),
+  pdf: $("#pdf"), dl: $("#dl"), results: $("#results"),
+  charts: $("#charts"), chartsMeta: $("#charts-meta"),
+  quickPrompt: $("#quick-prompt"), quickSource: $("#quick-source"),
+  quickRun: $("#quick-run"), quickStatus: $("#quick-status"), quickOut: $("#quick-out"),
+  quickAna: $("#quick-ana"), quickAnaWrap: $("#quick-ana-wrap"),
+  quickVoiceBtn: $("#quick-voice-btn"), quickVoiceLabel: $("#quick-voice-label"),
+  quickVoiceStatus: $("#quick-voice-status"),
+};
+let es = null;
+
+function activateTab(name) {
+  document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x.dataset.pane === name));
+  document.querySelectorAll(".pane").forEach((p) => p.classList.toggle("active", p.id === "pane-" + name));
+  // PDF 是懒加载的：不点进来就不发请求，页面刚打开时不会白白拉一份几 MB 的 PDF
+  if (name === "paper") mountPdf();
+}
+
+/* ---- PDF 预览：只在「论文 PDF」标签激活时才加载 ----
+   之前 boot() 直接把 iframe.src 指到 paper.pdf。后端那时返回的是
+   Content-Disposition: attachment，于是浏览器把它当下载——页面一打开就弹下载框，
+   iframe 里反而空着。现在：① 后端改成 inline；② 前端改成点开标签才加载；
+   ③ 真下载走 ?download=1（附件头），由用户自己点。 */
+let pdfSrc = null;        // 当前运行的 PDF（含 #toolbar 参数），null = 没有可预览的
+
+function showPdfEmpty(title, why) {
+  el.pdf.style.display = "none";
+  $("#pdf-empty").style.display = "flex";
+  $("#pdf-empty-t").textContent = title;
+  $("#pdf-empty-why").textContent = why;
+  $("#pdf-open").style.display = "none";
+  $("#pdf-dl").style.display = "none";
+  $("#pdf-word").style.display = "none";
+  $("#pdf-name").textContent = "尚未生成论文";
+  el.dl.style.display = "none";
+}
+
+function mountPdf() {
+  if (!pdfSrc) return;                    // 空状态由 showPdfEmpty 负责，这里什么都不做
+  $("#pdf-empty").style.display = "none";
+  el.pdf.style.display = "block";
+  if (el.pdf.getAttribute("src") !== pdfSrc) el.pdf.src = pdfSrc;
+}
+document.querySelectorAll(".tabs button").forEach((b) => {
+  b.onclick = () => { activateTab(b.dataset.pane); history.replaceState(null, "", "#" + b.dataset.pane); };
+});
+
+function setStatus(text, cls) {
+  el.status.textContent = text;
+  el.status.className = "chip" + (cls ? " " + cls : "");
+}
+function logLine(text, cls) {
+  const span = document.createElement("span");
+  if (cls) span.className = cls;
+  span.textContent = text + "\n";
+  el.log.appendChild(span);
+  el.log.scrollTop = el.log.scrollHeight;
+}
+function renderSteps(steps) {
+  el.steps.innerHTML = "";
+  steps.forEach((s) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<i class="dot ${s.state}"></i><span class="step-title">${s.title}</span>` +
+      `<span class="step-time">${s.seconds != null ? s.seconds + "s" : ""}</span>`;
+    el.steps.appendChild(li);
+  });
+}
+
+const fmt = (v, d = 3) => (v === null || v === undefined ? "--" : Number(v).toFixed(d));
+const stars = (p) => (p === null || p === undefined ? "" : p < 0.01 ? "***" : p < 0.05 ? "**" : p < 0.1 ? "*" : "");
+
+function tableMatrix(t) {
+  const lay = t.layout || {};
+  const values = t.values[t.id] || {};
+  const colLabel = {};
+  (lay.columns || []).forEach((c) => (colLabel[c.col_id] = c.label));
+  const termLabel = {};
+  (lay.terms || []).forEach((x) => (termLabel[x.id] = x.label));
+
+  const cols = [];
+  Object.values(values).forEach((byCol) => Object.keys(byCol).forEach((c) => { if (!cols.includes(c)) cols.push(c); }));
+  const orderedCols = (lay.columns || []).map((c) => c.col_id).filter((c) => cols.includes(c));
+  const termIds = (lay.terms || []).map((x) => x.id).filter((t2) => values[t2]);
+
+  let html = `<table><thead><tr><th>变量</th>${orderedCols.map((c) => `<th>${colLabel[c] || c}</th>`).join("")}</tr></thead><tbody>`;
+  termIds.forEach((t2) => {
+    html += `<tr><td>${termLabel[t2] || t2}</td>`;
+    orderedCols.forEach((c) => {
+      const cell = (values[t2] || {})[c];
+      if (!cell) { html += `<td></td>`; return; }
+      html += `<td>${fmt(cell.value)}${stars(cell.p)}<span class="claim">(${fmt(cell.se)}) ${cell.claim_id || ""}</span></td>`;
+    });
+    html += `</tr>`;
+  });
+  return html + "</tbody></table>";
+}
+
+function tableRows(t, cols, head) {
+  const rows = Object.values(t.values[t.id] || {}).filter((r) => r && typeof r === "object");
+  let html = `<table><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>`;
+  rows.forEach((r) => {
+    html += `<tr>${cols.map((c, i) => `<td>${i === 0 ? (r[c] ?? "") : (typeof r[c] === "number" ? fmt(r[c], c === "t" ? 2 : 3) : (r[c] ?? ""))}</td>`).join("")}</tr>`;
+  });
+  return html + "</tbody></table>";
+}
+
+function tableSummary(t) {
+  const rows = Object.values(t.values[t.id] || {}).filter((r) => r && typeof r === "object");
+  const hasGroup = rows.some((r) => r.diff !== undefined && r.diff !== null);
+  const cols = ["var", "n", "mean", "sd", "min", "p50", "max"].concat(hasGroup ? ["mean_g1", "mean_g0", "diff", "t"] : []);
+  const head = ["变量", "观测数", "均值", "标准差", "最小值", "中位数", "最大值"].concat(hasGroup ? ["组1均值", "组0均值", "差值", "t 值"] : []);
+  return tableRows(t, cols, head);
+}
+
+function tablePlain(t) {
+  const rows = Object.values(t.values[t.id] || {}).filter((r) => r && typeof r === "object");
+  let html = `<table><thead><tr><th>变量</th><th>角色</th><th>模型内名称</th></tr></thead><tbody>`;
+  rows.forEach((r) => { html += `<tr><td>${r.var || ""}</td><td>${r.role || ""}</td><td>${r.code || ""}</td></tr>`; });
+  return html + "</tbody></table>";
+}
+
+/* 通用「逐行」表：layout 里直接给表头与单元格文本。
+   检验统计量类表（如 T4s 的 Anderson LM / Cragg-Donald F）不是"系数×列"的结构，
+   用 tableMatrix 会渲染成空表，所以单开一条通道。 */
+function tableFromRows(t) {
+  const lay = t.layout || {};
+  const head = lay.head || [];
+  const rows = lay.rows || [];
+  let html = `<table><thead><tr>${head.map((h) => `<th>${escHtml(h)}</th>`).join("")}</tr></thead><tbody>`;
+  rows.forEach((r) => {
+    html += "<tr>" + r.map((x, i) => `<td${i === 0 ? "" : " style='text-align:center'"}>${escHtml(String(x))}</td>`).join("") + "</tr>";
+  });
+  return html + "</tbody></table>";
+}
+
+/* ---- 交互图：原生 SVG，从 manifest.chart_data 重绘，零外部依赖 ----
+   三张图早就生成在 paper/figures/F*.png（只嵌进 PDF）。这里按 results/*.json
+   重新画一遍，才能 hover 看数值、切换列/分箱、下载。不引任何库，保持单文件离线。
+   所有 SVG 属性用单引号，属性值经 escHtml 转义；viewBox 自适应，避免被
+   .pane 的 overflow-x:hidden 裁掉。 */
+const FIG_W = 720;
+const FIG_TITLES = { coefplot: '跨设定系数图', placebo: '安慰剂检验系数分布', event_study: '事件研究（动态效应）' };
+const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>\x22\x27]/g, (c) => {
+  if (c === '\x22') return '&quot;';
+  if (c === '\x27') return '&#39;';
+  return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] || c;
+});
+const svgOpen = (h, label) =>
+  `<svg viewBox='0 0 ${FIG_W} ${h}' preserveAspectRatio='xMidYMid meet' role='img' aria-label='${escHtml(label)}' xmlns='http://www.w3.org/2000/svg' font-family='var(--sans)'>`;
+const tipText = (d) =>
+  `${d.label}\n系数 ${fmt(d.coef)}\n标准误 ${fmt(d.se)}\n95% CI [${fmt(d.ci_lo)}, ${fmt(d.ci_hi)}]\np ${d.p == null ? '--' : fmt(d.p)}`;
+const attr = (v) => Number(v).toFixed(1);
+const axisRange = (lo, hi, frac) => {
+  const pad = (hi - lo) * frac || 0.1;
+  return [lo - pad, hi + pad];
+};
+
+function drawCoefplot(d, state) {
+  const all = (d && d.specs) || [];
+  const list = state.group === 'all' ? all : all.filter((s) => s.group === state.group);
+  if (!list.length) return `<p class='figempty'>该筛选下没有可展示的系数。</p>`;
+  const L = 196, R = 26, top = 26, rowH = 26;
+  const H = top + rowH * list.length + 40;
+  const [lo, hi] = axisRange(Math.min(0, ...list.map((s) => s.ci_lo)),
+                             Math.max(0, ...list.map((s) => s.ci_hi)), 0.08);
+  const X = (v) => L + ((v - lo) / (hi - lo)) * (FIG_W - L - R);
+  let s = svgOpen(H, '跨设定系数图：各设定的核心系数与 95% 置信区间');
+  s += `<line x1='${attr(X(0))}' y1='${top - 8}' x2='${attr(X(0))}' y2='${top + rowH * list.length}' stroke='var(--muted)' stroke-dasharray='4 3' stroke-width='1'/>`;
+  list.forEach((r, i) => {
+    const y = top + i * rowH + rowH / 2;
+    const short = r.label.length > 20 ? r.label.slice(0, 19) + '…' : r.label;
+    const tt = escHtml(tipText(r));
+    s += `<rect x='${L}' y='${attr(y - rowH / 2)}' width='${FIG_W - L - R}' height='${rowH}' fill='transparent' tabindex='0' data-tip='${tt}'/>`;
+    s += `<text x='${L - 10}' y='${attr(y + 4)}' text-anchor='end' font-size='11' fill='var(--ink)'>${escHtml(short)}<title>${escHtml(r.label)}</title></text>`;
+    s += `<line x1='${attr(X(r.ci_lo))}' y1='${attr(y)}' x2='${attr(X(r.ci_hi))}' y2='${attr(y)}' stroke='var(--accent)' stroke-width='1.3'/>`;
+    [r.ci_lo, r.ci_hi].forEach((v) => {
+      s += `<line x1='${attr(X(v))}' y1='${attr(y - 4)}' x2='${attr(X(v))}' y2='${attr(y + 4)}' stroke='var(--accent)' stroke-width='1.3'/>`;
+    });
+    s += `<circle cx='${attr(X(r.coef))}' cy='${attr(y)}' r='4.5' fill='var(--accent)' tabindex='0' data-tip='${tt}'><title>${escHtml(r.label)}：${fmt(r.coef)}</title></circle>`;
+  });
+  s += `<text x='${FIG_W / 2}' y='${H - 8}' text-anchor='middle' font-size='11' fill='var(--muted)'>${escHtml((d.term_label || '核心解释变量') + '系数（95% 置信区间）')}</text>`;
+  return s + '</svg>';
+}
+
+function drawEvent(d, state) {
+  const srcs = (d && d.sources) || [];
+  const src = srcs.find((x) => x.spec === state.spec) || srcs[0];
+  if (!src || !(src.points || []).length) return `<p class='figempty'>缺少事件研究的逐期系数。</p>`;
+  const pts = src.points;
+  const H = 300, L = 62, R = 26, top = 44, bottom = 48;
+  const kmin = Math.min(...pts.map((p) => p.k));
+  let kmax = Math.max(...pts.map((p) => p.k));
+  if (kmax === kmin) kmax = kmin + 1;
+  const [lo, hi] = axisRange(Math.min(0, ...pts.map((p) => p.ci_lo)),
+                             Math.max(0, ...pts.map((p) => p.ci_hi)), 0.1);
+  const X = (k) => L + ((k - kmin) / (kmax - kmin)) * (FIG_W - L - R);
+  const Y = (v) => top + ((hi - v) / (hi - lo)) * (H - top - bottom);
+  let s = svgOpen(H, '事件研究：相对政策年的逐期系数与 95% 置信区间');
+  s += `<line x1='${L}' y1='${attr(Y(0))}' x2='${FIG_W - R}' y2='${attr(Y(0))}' stroke='var(--muted)' stroke-dasharray='4 3' stroke-width='1'/>`;
+  s += `<line x1='${attr(X(-0.5))}' y1='${top - 12}' x2='${attr(X(-0.5))}' y2='${H - bottom}' stroke='var(--muted)' stroke-dasharray='3 4' stroke-width='1'/>`;
+  s += `<polyline points='${pts.map((p) => attr(X(p.k)) + ',' + attr(Y(p.coef))).join(' ')}' fill='none' stroke='var(--accent)' stroke-width='1.6'/>`;
+  pts.forEach((p) => {
+    const tt = escHtml(tipText(Object.assign({}, p, { label: 'k = ' + p.k + (p.is_base ? '（基准期）' : '') })));
+    if (!p.is_base) {
+      s += `<line x1='${attr(X(p.k))}' y1='${attr(Y(p.ci_lo))}' x2='${attr(X(p.k))}' y2='${attr(Y(p.ci_hi))}' stroke='var(--accent)' stroke-width='1.2'/>`;
+      [p.ci_lo, p.ci_hi].forEach((v) => {
+        s += `<line x1='${attr(X(p.k) - 3)}' y1='${attr(Y(v))}' x2='${attr(X(p.k) + 3)}' y2='${attr(Y(v))}' stroke='var(--accent)' stroke-width='1.2'/>`;
+      });
+    }
+    s += `<circle cx='${attr(X(p.k))}' cy='${attr(Y(p.coef))}' r='4.5' fill='${p.is_base ? '#fff' : 'var(--accent)'}' stroke='var(--accent)' stroke-width='1.4' tabindex='0' data-tip='${tt}'><title>k=${p.k}：${fmt(p.coef)}</title></circle>`;
+  });
+  pts.forEach((p) => {
+    s += `<text x='${attr(X(p.k))}' y='${H - bottom + 18}' text-anchor='middle' font-size='10.5' fill='var(--muted)'>${p.k}</text>`;
+  });
+  s += `<text x='${FIG_W / 2}' y='${H - 6}' text-anchor='middle' font-size='11' fill='var(--muted)'>相对政策实施年份 k（−1 为基准期） · ${escHtml(src.spec)}</text>`;
+  s += `<text x='10' y='${top - 18}' font-size='11' fill='var(--muted)'>系数估计值</text>`;
+  return s + '</svg>';
+}
+
+function drawPlacebo(d, state) {
+  const betas = (d && d.betas) || [];
+  if (!betas.length) return `<p class='figempty'>缺少安慰剂检验的系数分布。</p>`;
+  const real = d.real_beta;
+  const H = 300, L = 52, R = 26, top = 46, bottom = 46;
+  let lo = Math.min(...betas), hi = Math.max(...betas);
+  if (real != null) { lo = Math.min(lo, real); hi = Math.max(hi, real); }
+  const span = (hi - lo) || 1;
+  const [a0, a1] = [lo - span * 0.06, hi + span * 0.06];
+  lo = a0; hi = a1;
+  const bins = Number(state.bins) || 40;
+  const counts = new Array(bins).fill(0);
+  betas.forEach((b) => {
+    const i = Math.max(0, Math.min(bins - 1, Math.floor(((b - lo) / (hi - lo)) * bins)));
+    counts[i] += 1;
+  });
+  const maxC = Math.max(...counts, 1);
+  const X = (v) => L + ((v - lo) / (hi - lo)) * (FIG_W - L - R);
+  const bw = (FIG_W - L - R) / bins;
+  const Y = (c) => top + (1 - c / maxC) * (H - top - bottom);
+  let s = svgOpen(H, '安慰剂检验：随机分配处理组的系数分布');
+  s += `<text x='${FIG_W / 2}' y='20' text-anchor='middle' font-size='11.5' fill='var(--ink)'>置换检验：${d.reps == null ? '--' : d.reps} 次随机分配，经验 p 值 = ${d.p_value == null ? '--' : fmt(d.p_value, 3)}</text>`;
+  counts.forEach((c, i) => {
+    const a = lo + (i / bins) * (hi - lo), b = lo + ((i + 1) / bins) * (hi - lo);
+    const tt = escHtml('区间 [' + fmt(a) + ', ' + fmt(b) + ']\n频数 ' + c + ' 次');
+    s += `<rect x='${attr(X(a))}' y='${attr(Y(c))}' width='${attr(Math.max(bw - 0.8, 0.6))}' height='${attr(Math.max(H - bottom - Y(c), 0))}' fill='#9db8d2' stroke='#fff' stroke-width='0.6' tabindex='0' data-tip='${tt}'><title>${fmt(a)} ~ ${fmt(b)}：${c} 次</title></rect>`;
+  });
+  s += `<line x1='${L}' y1='${H - bottom}' x2='${FIG_W - R}' y2='${H - bottom}' stroke='var(--line)' stroke-width='1'/>`;
+  if (real != null) {
+    s += `<line x1='${attr(X(real))}' y1='${top - 8}' x2='${attr(X(real))}' y2='${H - bottom}' stroke='var(--err)' stroke-width='1.6'/>`;
+    s += `<text x='${attr(X(real) - 6)}' y='${top + 4}' text-anchor='end' font-size='10.5' fill='var(--err)'>实际估计值 ${fmt(real, 3)}</text>`;
+  }
+  s += `<text x='${FIG_W / 2}' y='${H - 7}' text-anchor='middle' font-size='11' fill='var(--muted)'>随机分配处理组后估计的系数</text>`;
+  return s + '</svg>';
+}
+
+function figDataFor(type, cd) {
+  if (type === 'coefplot') return cd.coefplot && (cd.coefplot.specs || []).length >= 2 ? cd.coefplot : null;
+  if (type === 'placebo') return cd.placebo && (cd.placebo.betas || []).length ? cd.placebo : null;
+  return cd.event_study && (cd.event_study.sources || []).length ? cd.event_study : null;
+}
+
+function figPaint(f, data, state, fb, ctl, runId) {
+  if (state.mode === 'png' && f.png) {
+    fb.innerHTML = `<img alt='${escHtml(f.title)}' src='/api/runs/${runId}/file?path=${encodeURIComponent(f.png)}'>`;
+  } else if (!data) {
+    fb.innerHTML = `<p class='figempty'>这张图缺少可重绘的数据（可能该分析未勾选，或估计结果未落盘）。${f.png ? '可切换到「原始 PNG」查看。' : ''}</p>`;
+  } else {
+    fb.innerHTML = f.type === 'coefplot' ? drawCoefplot(data, state)
+      : f.type === 'event_study' ? drawEvent(data, state) : drawPlacebo(data, state);
+  }
+  ctl.querySelectorAll('button[data-key]').forEach((b) =>
+    b.setAttribute('aria-pressed', String(state[b.dataset.key] === b.dataset.val)));
+}
+
+function figDownloadSvg(fb, name) {
+  const svg = fb.querySelector('svg');
+  if (!svg) return;
+  const css = getComputedStyle(document.documentElement);
+  // 导出前把 CSS 变量换成实际色值，否则独立打开的 SVG 里 var() 不解析、图形变黑
+  let s = new XMLSerializer().serializeToString(svg.cloneNode(true))
+    .replace(/var\(--[\w-]+\)/g, (m) => css.getPropertyValue(m.slice(4, -1)).trim() || '#1f4e79');
+  const url = URL.createObjectURL(new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n' + s],
+    { type: 'image/svg+xml;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name + '.svg';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function figCard(f, data, runId) {
+  const card = document.createElement('div');
+  card.className = 'card figcard';
+  const ana = f.analysis ? `<p class="cardana"><b>分析：</b>${escHtml(f.analysis)}</p>` : '';
+  card.innerHTML =
+    `<header><b>${escHtml(f.id)} · ${escHtml(f.title)}</b>` +
+    `<span class='muted'>${f.png ? '交互图（按 results 重绘）' : '原图未生成，已按 results 重绘'}</span>` +
+    `<span style='flex:1'></span></header><div class='figbox'></div><div class='figctl'></div>` + ana;
+  const fb = card.querySelector('.figbox'), ctl = card.querySelector('.figctl');
+  const state = { group: 'all', spec: ((data && data.sources) || [{}])[0].spec || 'T8', bins: '40', mode: 'svg' };
+  let chips = '';
+  if (f.type === 'coefplot') {
+    chips += `<button type='button' class='chip' data-key='group' data-val='all'>全部</button>` +
+             `<button type='button' class='chip' data-key='group' data-val='基准'>仅基准</button>` +
+             `<button type='button' class='chip' data-key='group' data-val='稳健'>仅稳健</button>`;
+  } else if (f.type === 'placebo') {
+    chips += `<button type='button' class='chip' data-key='bins' data-val='20'>20 箱</button>` +
+             `<button type='button' class='chip' data-key='bins' data-val='40'>40 箱</button>`;
+  } else if (data && (data.sources || []).length > 1) {
+    chips += (data.sources || []).map((s) =>
+      `<button type='button' class='chip' data-key='spec' data-val='${escHtml(s.spec)}'>${escHtml(s.spec)}</button>`).join('');
+  }
+  if (f.png) {
+    chips += `<button type='button' class='chip' data-key='mode' data-val='svg'>交互图</button>` +
+             `<button type='button' class='chip' data-key='mode' data-val='png'>原始 PNG</button>`;
+  }
+  chips += `<span style='flex:1'></span>`;
+  if (f.png) {
+    chips += `<a class='linkbtn' href='/api/runs/${runId}/file?path=${encodeURIComponent(f.png)}' download='econlab-${runId}-${f.id}.png'>下载 PNG</a>`;
+  }
+  chips += `<button type='button' class='linkbtn' data-act='svg'>下载 SVG</button>`;
+  ctl.innerHTML = chips;
+  ctl.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-key]');
+    if (b) { state[b.dataset.key] = b.dataset.val; figPaint(f, data, state, fb, ctl, runId); return; }
+    if (e.target.closest('[data-act]')) figDownloadSvg(fb, `econlab-${runId}-${f.id}`);
+  });
+  figPaint(f, data, state, fb, ctl, runId);
+  return card;
+}
+
+/* ================= 快速任务：一句需求 -> 表和图（不出论文） =================
+   后端 /api/quick 返回 {title, cards:[{kind:'table'|'chart', ...}]}，
+   前端只负责把 cards 画出来：表用 quickTable，图用原生 SVG（零依赖）。
+   图类型：hist / heat / line / bar / forest。 */
+
+function setQuickStatus(text, isErr) {
+  const box = el.quickStatus;
+  if (!box) return;
+  box.textContent = text || "";
+  box.className = "quickstatus" + (isErr ? " err" : "");
+}
+
+function bindTips(box) {
+  let tip = box.querySelector(":scope > .figtip");
+  if (!tip) {
+    tip = document.createElement("div");
+    tip.className = "figtip";
+    box.insertBefore(tip, box.firstChild);
+  }
+  const put = (e) => {
+    const t = e.target.closest && e.target.closest("[data-tip]");
+    if (!t) { tip.style.display = "none"; return false; }
+    tip.innerHTML = escHtml(t.getAttribute("data-tip") || "").replace(/\n/g, "<br>");
+    return true;
+  };
+  box.onmousemove = (e) => {
+    if (!put(e)) return;
+    const r = box.getBoundingClientRect();
+    tip.style.left = Math.max(0, Math.min(e.clientX - r.left + 12, r.width - 240)) + "px";
+    tip.style.top = (e.clientY - r.top + 14) + "px";
+    tip.style.display = "block";
+  };
+  box.onmouseleave = () => { tip.style.display = "none"; };
+  box.onfocusin = (e) => {
+    if (!put(e)) return;
+    const t = e.target, r = t.getBoundingClientRect(), b = box.getBoundingClientRect();
+    tip.style.left = Math.max(0, Math.min(r.left - b.left + 10, b.width - 240)) + "px";
+    tip.style.top = (r.bottom - b.top + 8) + "px";
+    tip.style.display = "block";
+  };
+  box.onfocusout = () => { tip.style.display = "none"; };
+}
+
+const QW = 720;
+const qFmt = (v, d = 3) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "--" : Number(v).toFixed(d));
+const qSvg = (h, label) =>
+  `<svg viewBox='0 0 ${QW} ${h}' preserveAspectRatio='xMidYMid meet' role='img' aria-label='${escHtml(label)}' xmlns='http://www.w3.org/2000/svg' font-family='var(--sans)'>`;
+const qShort = (s, n) => { s = String(s); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+
+// 直方图：多个变量纵向小倍数，红虚线=均值，橙点线=中位数
+function qHist(c) {
+  const series = c.data.series || [];
+  if (!series.length) return `<p class='figempty'>没有可画分布的变量。</p>`;
+  const panelH = 170, gap = 16, top = 24;
+  const H = top + series.length * (panelH + gap);
+  let s = qSvg(H, c.title);
+  series.forEach((sr, i) => {
+    const y0 = top + i * (panelH + gap);
+    const L = 54, R = 18, b = 34;
+    const maxC = Math.max(1, ...sr.bins.map((x) => x[2]));
+    const lo = sr.bins[0][0], hi = sr.bins[sr.bins.length - 1][1];
+    const X = (v) => L + ((v - lo) / (hi - lo || 1)) * (QW - L - R);
+    const Y = (v) => y0 + panelH - b - (v / maxC) * (panelH - b - 22);
+    s += `<text x='${L}' y='${y0 + 12}' font-size='12' font-weight='600' fill='var(--ink)'>${escHtml(sr.name)}</text>`;
+    s += `<text x='${QW - R}' y='${y0 + 12}' text-anchor='end' font-size='10.5' fill='var(--muted)'>n=${sr.n} · 均值 ${qFmt(sr.mean)} · 中位数 ${qFmt(sr.median)}</text>`;
+    sr.bins.forEach((bn) => {
+      const x = X(bn[0]), y = Y(bn[2]);
+      const w = Math.max(1, X(bn[1]) - x - 1.2);
+      const hh = Math.max(0, y0 + panelH - b - y);
+      const tip = `${sr.name}\n[${qFmt(bn[0], 2)}, ${qFmt(bn[1], 2)})\n观测数 ${bn[2]}`;
+      s += `<rect x='${attr(x)}' y='${attr(y)}' width='${attr(w)}' height='${attr(hh)}' fill='var(--accent)' fill-opacity='.72' tabindex='0' data-tip='${escHtml(tip)}'><title>${escHtml(tip)}</title></rect>`;
+    });
+    s += `<line x1='${attr(X(sr.mean))}' y1='${y0 + 20}' x2='${attr(X(sr.mean))}' y2='${y0 + panelH - b}' stroke='var(--err)' stroke-dasharray='5 3' stroke-width='1.2'/>`;
+    s += `<line x1='${attr(X(sr.median))}' y1='${y0 + 20}' x2='${attr(X(sr.median))}' y2='${y0 + panelH - b}' stroke='var(--warn)' stroke-dasharray='2 3' stroke-width='1.2'/>`;
+    s += `<line x1='${L}' y1='${y0 + panelH - b}' x2='${QW - R}' y2='${y0 + panelH - b}' stroke='var(--line)'/>`;
+    [lo, (lo + hi) / 2, hi].forEach((v) => {
+      s += `<text x='${attr(X(v))}' y='${y0 + panelH - b + 16}' text-anchor='middle' font-size='10.5' fill='var(--muted)'>${qFmt(v, 2)}</text>`;
+    });
+    [0, maxC].forEach((v) => {
+      s += `<text x='${L - 8}' y='${attr(Y(v) + 4)}' text-anchor='end' font-size='10.5' fill='var(--muted)'>${v}</text>`;
+    });
+  });
+  return s + "</svg>";
+}
+
+// 相关热力图：蓝正红负，色深=|r|
+function qHeat(c) {
+  const labels = c.data.labels || [], M = c.data.matrix || [];
+  const n = labels.length;
+  if (!n) return `<p class='figempty'>没有可算相关的变量。</p>`;
+  const L = 104, top = 54, R = 20, bottom = 46;
+  const cell = Math.min(48, (QW - L - R) / n);
+  const H = top + n * cell + bottom;
+  let s = qSvg(H, c.title);
+  labels.forEach((lb, j) => {
+    const cx = L + j * cell + cell / 2;
+    s += `<text x='${attr(cx)}' y='${top - 10}' text-anchor='start' font-size='10.5' fill='var(--muted)' transform='rotate(-40 ${attr(cx)} ${top - 10})'>${escHtml(qShort(lb, 6))}</text>`;
+  });
+  labels.forEach((lb, i) => {
+    s += `<text x='${L - 8}' y='${attr(top + i * cell + cell / 2 + 4)}' text-anchor='end' font-size='10.5' fill='var(--ink)'>${escHtml(qShort(lb, 7))}</text>`;
+    labels.forEach((_, j) => {
+      const v = M[i] ? M[i][j] : null;
+      const x = L + j * cell, y = top + i * cell;
+      const a = v == null ? 0 : Math.min(1, Math.abs(v));
+      const fill = v == null ? "var(--panel)" : (v >= 0 ? "var(--accent)" : "var(--err)");
+      const tip = `${lb} × ${labels[j]}\nr = ${v == null ? "--" : qFmt(v, 3)}`;
+      s += `<rect x='${attr(x)}' y='${attr(y)}' width='${attr(cell - 1.6)}' height='${attr(cell - 1.6)}' rx='2' fill='${fill}' fill-opacity='${(a * 0.82 + 0.05).toFixed(2)}' tabindex='0' data-tip='${escHtml(tip)}'><title>${escHtml(tip)}</title></rect>`;
+      if (v != null && a > 0.45) {
+        s += `<text x='${attr(x + cell / 2)}' y='${attr(y + cell / 2 + 3.5)}' text-anchor='middle' font-size='9.5' fill='#fff'>${qFmt(v, 2)}</text>`;
+      }
+    });
+  });
+  s += `<text x='${L}' y='${H - 14}' font-size='10.5' fill='var(--muted)'>蓝=正相关，红=负相关，颜色越深 |r| 越大 · n = ${c.data.n}</text>`;
+  return s + "</svg>";
+}
+
+// 折线：按年份 / x 轴分面，每个变量独立纵轴（量纲差 10 倍也不会互相压平）
+function qLine(c) {
+  const xs = c.data.x || [], series = c.data.series || [];
+  if (!series.length || !xs.length) return `<p class='figempty'>没有可画的时间序列。</p>`;
+  const panelH = 132, gap = 30, top = 22;
+  const H = top + series.length * (panelH + gap) + 16;
+  const L = 74, R = 26, b = 34;
+  const xmin = Math.min(...xs), xmax = Math.max(...xs);
+  const X = (v) => L + ((v - xmin) / (xmax - xmin || 1)) * (QW - L - R);
+  const colors = ["var(--accent)", "var(--ok)", "var(--warn)", "var(--err)"];
+  const ticks = xs.length <= 8 ? xs : xs.filter((_, i) => i % Math.ceil(xs.length / 8) === 0);
+  let s = qSvg(H, c.title);
+  series.forEach((sr, i) => {
+    const vals = sr.points.map((p) => p[1]);
+    if (!vals.length) return;
+    const y0 = top + i * (panelH + gap);
+    const col = colors[i % colors.length];
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    const pad = (hi - lo) * 0.18 || Math.abs(hi || 1) * 0.1;
+    lo -= pad; hi += pad;
+    const Y = (v) => y0 + (1 - (v - lo) / (hi - lo || 1)) * (panelH - b);
+    s += `<text x='${L}' y='${y0 - 8}' font-size='11.5' font-weight='600' fill='var(--ink)'>${escHtml(qShort(sr.name, 9))}</text>`;
+    s += `<text x='${QW - R}' y='${y0 + 12}' text-anchor='end' font-size='10.5' fill='var(--muted)'>末值 ${qFmt(vals[vals.length - 1], 3)}（${sr.points[sr.points.length - 1][0]}）</text>`;
+    [0, 0.5, 1].forEach((f) => {
+      const v = lo + (hi - lo) * f, y = Y(v);
+      s += `<line x1='${L}' y1='${attr(y)}' x2='${QW - R}' y2='${attr(y)}' stroke='var(--line)' stroke-dasharray='2 4'/>`;
+      s += `<text x='${L - 8}' y='${attr(y + 4)}' text-anchor='end' font-size='10' fill='var(--muted)'>${qFmt(v, 2)}</text>`;
+    });
+    const d = sr.points.map((p, k) => `${k ? "L" : "M"}${attr(X(p[0]))},${attr(Y(p[1]))}`).join(" ");
+    s += `<path d='${d}' fill='none' stroke='${col}' stroke-width='2' stroke-linejoin='round'/>`;
+    sr.points.forEach((p) => {
+      const tip = `${sr.name}\n${c.data.x_label || "年份"} ${p[0]}\n均值 ${qFmt(p[1], 4)}`;
+      s += `<circle cx='${attr(X(p[0]))}' cy='${attr(Y(p[1]))}' r='3.2' fill='${col}' tabindex='0' data-tip='${escHtml(tip)}'><title>${escHtml(tip)}</title></circle>`;
+    });
+    s += `<line x1='${L}' y1='${y0 + panelH - b}' x2='${QW - R}' y2='${y0 + panelH - b}' stroke='var(--muted)'/>`;
+    if (i === series.length - 1) {
+      ticks.forEach((v) => {
+        s += `<text x='${attr(X(v))}' y='${y0 + panelH - b + 16}' text-anchor='middle' font-size='10.5' fill='var(--muted)'>${v}</text>`;
+      });
+    }
+  });
+  s += `<text x='${QW / 2}' y='${H - 4}' text-anchor='middle' font-size='11' fill='var(--muted)'>${escHtml(c.data.x_label || "年份")}（每个变量独立纵轴）</text>`;
+  return s + "</svg>";
+}
+
+// 分组柱状：每组内并排若干变量
+function qBar(c) {
+  const groups = c.data.groups || [], series = c.data.series || [];
+  const all = series.flatMap((s) => s.values).filter((v) => v !== null);
+  if (!all.length || !groups.length) return `<p class='figempty'>没有可比较的分组。</p>`;
+  const H = 330, L = 66, R = 22, top = 38, bot = 70;
+  let lo = Math.min(0, ...all), hi = Math.max(0, ...all);
+  const pad = (hi - lo) * 0.16 || 1;
+  hi += pad;
+  if (lo < 0) lo -= pad; else lo = 0;
+  const Y = (v) => top + (1 - (v - lo) / (hi - lo || 1)) * (H - top - bot - 14);
+  const bw = (QW - L - R) / Math.max(1, groups.length);
+  const inner = bw * 0.66, each = inner / Math.max(1, series.length);
+  let s = qSvg(H, c.title);
+  for (let g = 0; g <= 3; g++) {
+    const v = lo + (hi - lo) * g / 3, y = Y(v);
+    s += `<line x1='${L}' y1='${attr(y)}' x2='${QW - R}' y2='${attr(y)}' stroke='var(--line)' stroke-dasharray='2 4'/>`;
+    s += `<text x='${L - 8}' y='${attr(y + 4)}' text-anchor='end' font-size='10.5' fill='var(--muted)'>${qFmt(v, 2)}</text>`;
+  }
+  s += `<line x1='${L}' y1='${attr(Y(0))}' x2='${QW - R}' y2='${attr(Y(0))}' stroke='var(--muted)'/>`;
+  const colors = ["var(--accent)", "var(--ok)", "var(--warn)", "var(--err)"];
+  groups.forEach((grp, gi) => {
+    const x0 = L + gi * bw + (bw - inner) / 2;
+    series.forEach((sr, si) => {
+      const v = sr.values[gi];
+      if (v === null || v === undefined) return;
+      const x = x0 + si * each, y = Y(Math.max(v, 0));
+      const hh = Math.max(1, Math.abs(Y(v) - Y(0)));
+      const cnt = (c.data.counts || [])[gi];
+      const tip = `${grp}\n${sr.name}：均值 ${qFmt(v, 4)}` + (cnt ? `\n组内观测数 ${cnt}` : "");
+      s += `<rect x='${attr(x + 1)}' y='${attr(Math.min(y, Y(0)))}' width='${attr(Math.max(1, each - 2))}' height='${attr(hh)}' fill='${colors[si % colors.length]}' fill-opacity='.8' tabindex='0' data-tip='${escHtml(tip)}'><title>${escHtml(tip)}</title></rect>`;
+    });
+    s += `<text x='${attr(L + gi * bw + bw / 2)}' y='${H - bot + 22}' text-anchor='middle' font-size='11' fill='var(--ink)'>${escHtml(qShort(grp, 8))}</text>`;
+  });
+  s += `<text x='${QW / 2}' y='${H - 8}' text-anchor='middle' font-size='11' fill='var(--muted)'>${escHtml(c.data.group_label || "分组")}</text>`;
+  series.forEach((sr, i) => {
+    const lx = L + i * Math.min(150, (QW - L - R) / Math.max(1, series.length));
+    s += `<rect x='${attr(lx)}' y='${H - bot + 32}' width='10' height='10' rx='2' fill='${colors[i % colors.length]}' fill-opacity='.8'/>`;
+    s += `<text x='${attr(lx + 15)}' y='${H - bot + 41}' font-size='11' fill='var(--ink)'>${escHtml(qShort(sr.name, 8))}</text>`;
+  });
+  return s + "</svg>";
+}
+
+// 回归系数森林图
+function qForest(c) {
+  const terms = c.data.terms || [];
+  if (!terms.length) return `<p class='figempty'>没有可展示的系数。</p>`;
+  const L = 180, R = 28, top = 30, rowH = 30;
+  const H = top + terms.length * rowH + 48;
+  let lo = Math.min(0, ...terms.map((t) => t.lo)), hi = Math.max(0, ...terms.map((t) => t.hi));
+  const pad = (hi - lo) * 0.1 || 0.1;
+  lo -= pad; hi += pad;
+  const X = (v) => L + ((v - lo) / (hi - lo || 1)) * (QW - L - R);
+  let s = qSvg(H, c.title);
+  s += `<line x1='${attr(X(0))}' y1='${top - 8}' x2='${attr(X(0))}' y2='${top + terms.length * rowH}' stroke='var(--muted)' stroke-dasharray='4 3'/>`;
+  terms.forEach((t, i) => {
+    const y = top + i * rowH + rowH / 2;
+    const tip = `${t.name}\n系数 ${qFmt(t.coef, 4)}\n标准误 ${qFmt(t.se, 4)}\n95% CI [${qFmt(t.lo, 4)}, ${qFmt(t.hi, 4)}]\np ${qFmt(t.p, 4)}`;
+    s += `<rect x='${L}' y='${attr(y - rowH / 2)}' width='${QW - L - R}' height='${rowH}' fill='transparent' tabindex='0' data-tip='${escHtml(tip)}'/>`;
+    s += `<text x='${L - 10}' y='${attr(y + 4)}' text-anchor='end' font-size='11' fill='var(--ink)'>${escHtml(qShort(t.name, 14))}</text>`;
+    s += `<line x1='${attr(X(t.lo))}' y1='${attr(y)}' x2='${attr(X(t.hi))}' y2='${attr(y)}' stroke='var(--accent)' stroke-width='1.3'/>`;
+    [t.lo, t.hi].forEach((v) => {
+      s += `<line x1='${attr(X(v))}' y1='${attr(y - 4)}' x2='${attr(X(v))}' y2='${attr(y + 4)}' stroke='var(--accent)' stroke-width='1.3'/>`;
+    });
+    s += `<circle cx='${attr(X(t.coef))}' cy='${attr(y)}' r='4.5' fill='var(--accent)' tabindex='0' data-tip='${escHtml(tip)}'><title>${escHtml(tip)}</title></circle>`;
+  });
+  s += `<text x='${QW / 2}' y='${H - 10}' text-anchor='middle' font-size='11' fill='var(--muted)'>被解释变量：${escHtml(c.data.y)} · n=${c.data.n} · R²=${qFmt(c.data.r2, 3)}（95% 置信区间）</text>`;
+  return s + "</svg>";
+}
+
+function quickChart(c) {
+  if (c.chart === "heat") return qHeat(c);
+  if (c.chart === "line") return qLine(c);
+  if (c.chart === "bar") return qBar(c);
+  if (c.chart === "forest") return qForest(c);
+  return qHist(c);
+}
+
+function quickTable(c) {
+  const cols = c.columns || [];
+  const align = (x) => (x.align === "left" ? "left" : "right");
+  let html = `<table><thead><tr>${cols.map((x) => `<th style='text-align:${align(x)}'>${escHtml(x.label)}</th>`).join("")}</tr></thead><tbody>`;
+  (c.rows || []).forEach((r) => {
+    html += "<tr>" + cols.map((x) => {
+      const v = r[x.key];
+      let txt;
+      if (v === null || v === undefined || v === "") txt = "--";
+      else if (typeof v === "number") txt = x.digits === 0 ? Math.round(v).toLocaleString() : qFmt(v, x.digits === undefined ? 3 : x.digits);
+      else txt = escHtml(String(v));
+      return `<td style='text-align:${align(x)}'>${txt}</td>`;
+    }).join("") + "</tr>";
+  });
+  return html + "</tbody></table>";
+}
+
+// 结果分析区：一张卡一段，标题写清是哪张图/表，正文以「分析：」开头。
+// 文字由计算层按结果生成（读的是同一份 results），前端只负责排版。
+function quickReading(c) {
+  const rd = c.reading;
+  if (!rd) return "";
+  const ana = rd.fenxi || rd.jiedu || "";
+  const part = (k, label) => (rd[k] ? `<p><b>${label}</b>${escHtml(rd[k])}</p>` : "");
+  const body = (ana ? `<p><b>分析</b>${escHtml(ana)}</p>` : "") + part("jianyi", "建议");
+  if (!body) return "";
+  return `<div class="anablock"><div class="anatit"><b>${escHtml(c.id)}</b>${escHtml(c.title || "")}</div>${body}</div>`;
+}
+
+function renderQuick(res) {
+  const out = el.quickOut;
+  out.innerHTML = "";
+  const meta = `<div class="meta">` +
+    `<span class="chip ok">${escHtml(res.title)}</span>` +
+    `<span class="chip">${escHtml(res.source_label)}</span>` +
+    `<span class="chip">${Number(res.n_rows).toLocaleString()} 行 · ${res.n_cols} 列</span>` +
+    `<span class="chip">${res.elapsed}s</span>` +
+    ((res.vars || []).length ? `<span class="chip">识别到：${escHtml(res.vars.join("、"))}</span>` : "") +
+    `</div>`;
+  out.insertAdjacentHTML("beforeend", meta);
+  const ana = [];
+  (res.cards || []).forEach((c) => {
+    const card = document.createElement("div");
+    card.className = "card";
+    // 卡片只放结果本身；文字分析统一挪到下面「结果分析」区
+    card.innerHTML =
+      `<header><b>${escHtml(c.id)}</b><span class="muted">${escHtml(c.title)}</span></header>` +
+      (c.kind === "table" ? quickTable(c) : `<div class="figbox">${quickChart(c)}</div>`) +
+      (c.note ? `<p class="hint" style="padding:2px 14px 6px;margin:0">${escHtml(c.note)}</p>` : "");
+    out.appendChild(card);
+    const a = quickReading(c);
+    if (a) ana.push(a);
+  });
+  // 结果分析：默认折叠为空，有内容才显示
+  if (el.quickAna && el.quickAnaWrap) {
+    el.quickAna.innerHTML = ana.join("");
+    el.quickAnaWrap.style.display = ana.length ? "" : "none";
+  }
+  bindTips(out);
+  if (el.quickAna) bindTips(el.quickAna);
+}
+
+async function submitQuick() {
+  const prompt = (el.quickPrompt.value || "").trim();
+  if (!prompt) {
+    setQuickStatus("先写一句需求，例如「对这个数据做一个描述性统计」。", true);
+    el.quickPrompt.focus();
+    return;
+  }
+  el.quickRun.disabled = true;
+  setQuickStatus("正在计算…", false);
+  el.quickOut.innerHTML = `<div class="quickempty">正在读数据、算结果…</div>`;
+  if (el.quickAna) el.quickAna.innerHTML = "";
+  if (el.quickAnaWrap) el.quickAnaWrap.style.display = "none";
+  try {
+    const res = await fetch("/api/quick", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt, source: el.quickSource.value }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "运行失败");
+    renderQuick(data);
+    setQuickStatus(`完成：${data.title} · ${Number(data.n_rows).toLocaleString()} 行 · 用时 ${data.elapsed}s`, false);
+  } catch (e) {
+    const msg = e.message || String(e);
+    el.quickOut.innerHTML = `<div class="quickempty">没有结果：${escHtml(msg)}</div>`;
+    setQuickStatus(msg, true);
+  } finally {
+    el.quickRun.disabled = false;
+  }
+}
+
+/* 自绘下拉：原生 select 只存值，菜单由下面的 button 列表渲染。
+   这样任何选项变化都只改一处 DOM，也不会再出现弹层漂到左上角的问题。 */
+function syncQuickSourceLabel() {
+  const btn = $("#quick-source-btn");
+  if (!btn || !el.quickSource) return;
+  const opt = el.quickSource.selectedOptions[0];
+  btn.textContent = opt ? opt.textContent : (el.quickSource.value || "选择数据源");
+  const menu = $("#quick-source-menu");
+  if (menu) {
+    menu.querySelectorAll("button").forEach((b) => {
+      b.setAttribute("aria-selected", String(b.dataset.val === el.quickSource.value));
+    });
+  }
+}
+function renderQuickSourceMenu() {
+  const menu = $("#quick-source-menu");
+  if (!menu || !el.quickSource) return;
+  menu.innerHTML = Array.prototype.map.call(el.quickSource.options, (o) =>
+    `<button type="button" data-val="${escHtml(o.value)}" aria-selected="${o.value === el.quickSource.value}">${escHtml(o.textContent)}</button>`
+  ).join("");
+}
+function closeQuickSourceMenu() {
+  const menu = $("#quick-source-menu");
+  if (menu) menu.hidden = true;
+}
+if ($("#quick-source-btn") && el.quickSource) {
+  $("#quick-source-btn").onclick = (e) => {
+    e.stopPropagation();
+    const menu = $("#quick-source-menu");
+    renderQuickSourceMenu();
+    menu.hidden = !menu.hidden;
+  };
+  $("#quick-source-menu").onclick = (e) => {
+    const b = e.target.closest("button[data-val]");
+    if (!b) return;
+    el.quickSource.value = b.dataset.val;
+    syncQuickSourceLabel();
+    closeQuickSourceMenu();
+  };
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#quick-source-wrap")) closeQuickSourceMenu();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeQuickSourceMenu(); });
+  syncQuickSourceLabel();
+}
+
+/* 快速任务语音输入：本地离线识别。
+   不用 webkitSpeechRecognition —— 它要把音频发到 Google 语音服务，
+   国内 / 离线环境必然返回 network 错误。改成：
+   getUserMedia 录 PCM -> 浏览器拼成 16 kHz 单声道 WAV -> POST /api/asr
+   -> 后端 Vosk 中文模型转写。音频只在本机，不联网。 */
+function setupQuickVoice() {
+  const btn = el.quickVoiceBtn, status = el.quickVoiceStatus, label = el.quickVoiceLabel;
+  if (!btn || !status || !el.quickPrompt) return;
+
+  let recording = false, busy = false;
+  let stream = null, ctx = null, src = null, proc = null, sink = null;
+  let chunks = [], srcRate = 16000, timer = null, startedAt = 0;
+
+  const setStatus = (msg, isErr) => {
+    status.textContent = msg;
+    status.classList.toggle("err", !!isErr);
+  };
+  const setBusy = (on) => { busy = on; btn.disabled = on; };
+  const setRecording = (on) => {
+    recording = on;
+    btn.classList.toggle("on", on);
+    btn.setAttribute("aria-pressed", String(on));
+    if (label) label.textContent = on ? "停止录音" : "语音输入";
+  };
+
+  // 启动前先确认本地模型在，别让用户对着麦克风白说半天
+  fetch("/api/asr/status").then(r => r.json()).then(d => {
+    if (!d.available) {
+      btn.disabled = true;
+      setStatus("本地语音模型未安装，请运行 scripts/setup_asr.py", true);
+    } else if (!recording && !busy) {
+      setStatus("点击后说中文，识别在本机完成，不联网", false);
+    }
+  }).catch(() => { /* 老服务端没这个端点时，实际 POST 会给出明确错误 */ });
+
+  const cleanup = () => {
+    if (timer) { clearInterval(timer); timer = null; }
+    try { if (src) src.disconnect(); } catch (e) {}
+    try { if (proc) proc.disconnect(); } catch (e) {}
+    try { if (sink) sink.disconnect(); } catch (e) {}
+    try { if (stream) stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { if (ctx && ctx.state !== "closed") ctx.close(); } catch (e) {}
+    stream = ctx = src = proc = sink = null;
+  };
+
+  // Float32 采样 -> 16 kHz / 16-bit PCM WAV（不依赖 ffmpeg）
+  const toWav = () => {
+    const total = chunks.reduce((n, a) => n + a.length, 0);
+    const flat = new Float32Array(total);
+    let off = 0;
+    chunks.forEach(a => { flat.set(a, off); off += a.length; });
+    const outLen = Math.max(0, Math.round(total * 16000 / srcRate));
+    const pcm = new Int16Array(outLen);
+    const ratio = srcRate / 16000;
+    for (let i = 0; i < outLen; i++) {
+      const pos = i * ratio, j = Math.floor(pos), f = pos - j;
+      const a = j < total ? flat[j] : 0;
+      const b = j + 1 < total ? flat[j + 1] : a;
+      let v = a + (b - a) * f;
+      v = Math.max(-1, Math.min(1, v));
+      pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+    }
+    const buf = new ArrayBuffer(44 + pcm.length * 2);
+    const dv = new DataView(buf);
+    const ascii = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+    ascii(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); ascii(8, "WAVE");
+    ascii(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+    dv.setUint16(22, 1, true); dv.setUint32(24, 16000, true);
+    dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+    ascii(36, "data"); dv.setUint32(40, pcm.length * 2, true);
+    let o = 44;
+    for (let i = 0; i < pcm.length; i++) { dv.setInt16(o, pcm[i], true); o += 2; }
+    return new Blob([buf], { type: "audio/wav" });
+  };
+
+  const stopAndSend = async () => {
+    if (!recording) return;
+    setRecording(false);
+    const blob = toWav();
+    cleanup();
+    chunks = [];
+    if (!blob.size || blob.size <= 44) { setStatus("没有录到声音，请检查麦克风", true); return; }
+    setBusy(true);
+    setStatus("正在本机识别…", false);
+    try {
+      const fd = new FormData();
+      fd.append("file", blob, "speech.wav");
+      const r = await fetch("/api/asr", { method: "POST", body: fd });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || "识别失败");
+      const text = (d.text || "").trim();
+      if (!text) {
+        setStatus("没有识别到内容，请靠近麦克风、说慢一点再试", false);
+      } else {
+        const cur = (el.quickPrompt.value || "").trim();
+        el.quickPrompt.value = cur ? cur + " " + text : text;
+        el.quickPrompt.focus();
+        setStatus("已追加：" + text, false);
+      }
+    } catch (e) {
+      setStatus("识别失败：" + (e.message || e), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  btn.onclick = async () => {
+    if (recording) { await stopAndSend(); return; }
+    if (busy) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus("当前环境不支持麦克风采集，请用手动输入", true);
+      return;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { setStatus("当前浏览器不支持音频采集，请用手动输入", true); return; }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }
+      });
+      try { ctx = new AC({ sampleRate: 16000 }); } catch (e) { ctx = new AC(); }
+      srcRate = ctx.sampleRate || 16000;
+      await ctx.resume();
+      src = ctx.createMediaStreamSource(stream);
+      proc = ctx.createScriptProcessor ? ctx.createScriptProcessor(4096, 1, 1)
+                                       : ctx.createJavaScriptNode(4096, 1, 1);
+      sink = ctx.createGain(); sink.gain.value = 0;
+      chunks = [];
+      proc.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      src.connect(proc); proc.connect(sink); sink.connect(ctx.destination);
+      setRecording(true);
+      startedAt = Date.now();
+      setStatus("正在录音… 说完点「停止录音」（最长 60 秒）", false);
+      timer = setInterval(() => {
+        const sec = Math.floor((Date.now() - startedAt) / 1000);
+        setStatus("正在录音… " + sec + " 秒，说完点「停止录音」", false);
+        if (sec >= 60) stopAndSend();
+      }, 1000);
+    } catch (e) {
+      cleanup();
+      const name = (e && e.name) || "";
+      const msg = {
+        NotAllowedError: "麦克风权限被拒绝，请在地址栏允许麦克风后重试",
+        PermissionDeniedError: "麦克风权限被拒绝，请在地址栏允许麦克风后重试",
+        NotFoundError: "没有找到可用的麦克风",
+        DevicesNotFoundError: "没有找到可用的麦克风",
+        NotReadableError: "麦克风被其他程序占用，请关闭后重试"
+      }[name] || ("无法启动麦克风：" + ((e && e.message) || name || e));
+      setStatus(msg, true);
+    }
+  };
+}
+
+async function loadQuickSources() {
+  if (!el.quickSource) return;
+  try {
+    const r = await fetch("/api/quick/sources");
+    const d = await r.json();
+    const cur = el.quickSource.value;
+    const list = d.sources || [];
+    if (!list.length) return;
+    el.quickSource.innerHTML = list
+      .map((s) => `<option value="${escHtml(s.id)}">${escHtml(s.label)}</option>`)
+      .join("");
+    if (cur && Array.prototype.some.call(el.quickSource.options, (o) => o.value === cur)) el.quickSource.value = cur;
+    syncQuickSourceLabel();
+  } catch (e) { /* 保底：保留 HTML 里的 demo 选项 */ }
+}
+
+if (el.quickRun) {
+  el.quickRun.onclick = submitQuick;
+  el.quickPrompt.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); submitQuick(); }
+  });
+  document.querySelectorAll("#quick-ex button").forEach((b) => {
+    b.onclick = () => { el.quickPrompt.value = b.dataset.p || ""; el.quickPrompt.focus(); };
+  });
+}
+
+/* 快速任务的数据上传：只调同一个 /api/datasets，成功后把下拉切到这份数据。
+   这里不复制「新建任务」的逐列映射——快速任务本来就不需要指定 y / x。 */
+const qFile = $("#quick-file"), qUp = $("#quick-up"), qUpInfo = $("#quick-up-info");
+async function quickUpload(file) {
+  if (!file) return;
+  qUpInfo.textContent = `正在解析 ${file.name} …`;
+  const fd = new FormData();
+  fd.append("file", file);
+  try {
+    const res = await fetch("/api/datasets", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "上传失败");
+    await loadQuickSources();
+    const id = "dataset:" + data.dataset_id;
+    if (Array.prototype.some.call(el.quickSource.options, (o) => o.value === id)) el.quickSource.value = id;
+    syncQuickSourceLabel();
+    qUpInfo.innerHTML = `<b>${escHtml(file.name)}</b> · ${Number(data.n_rows).toLocaleString()} 行 × ${data.n_cols} 列 · 已选为数据源`;
+    setQuickStatus("数据已上传，写一句需求就能跑。", false);
+    el.quickPrompt.focus();
+  } catch (e) {
+    qUpInfo.textContent = "上传失败：" + (e.message || e);
+  }
+}
+if (qFile) {
+  qFile.onchange = () => { if (qFile.files.length) quickUpload(qFile.files[0]); };
+  ["dragenter", "dragover"].forEach((ev) => qUp.addEventListener(ev, (e) => { e.preventDefault(); qUp.classList.add("on"); }));
+  ["dragleave", "drop"].forEach((ev) => qUp.addEventListener(ev, (e) => { e.preventDefault(); qUp.classList.remove("on"); }));
+  qUp.addEventListener("drop", (e) => { if (e.dataTransfer.files.length) quickUpload(e.dataTransfer.files[0]); });
+}
+
+// 与 manuscript_generic.py 的章节顺序一致：数据与变量 → 基准回归 → 推断口径
+// → DID/事件研究/安慰剂 → 机制 → 异质性 → 稳健性。图插在对应表格旁边，
+// 不再把「所有图」和「所有表」分成两块。
+const PAPER_ORDER = [
+  "T5", "T1", "T2", "T9",
+  "T7", "T8", "F3", "F2",
+  "T6a", "T6s",
+  "T3", "T4", "T4s", "F1",
+];
+function seqFor(id) {
+  const i = PAPER_ORDER.indexOf(id);
+  if (i >= 0) return i * 10;
+  // 多个中介变量会生成 T6a/T6b/…，排在 T6a 之后、T6s（检验汇总）之前
+  if (/^T6[a-z]$/i.test(id)) return PAPER_ORDER.indexOf("T6a") * 10 + id.toLowerCase().charCodeAt(2) - 97;
+  return 900;   // 未列入流程的产物统一放最后
+}
+function sortCharts() {
+  const box = el.charts;
+  const cards = Array.prototype.slice.call(box.querySelectorAll("[data-seq]"));
+  cards.sort((a, b) => Number(a.dataset.seq) - Number(b.dataset.seq));
+  cards.forEach((c) => box.appendChild(c));   // 无 data-seq 的 tooltip 留在最前
+}
+
+function renderFigures(m, runId) {
+  const box = el.charts;
+  if (!box) return;
+  const figs = m.figures || [], cd = m.chart_data || {};
+  const tip = document.createElement('div');
+  tip.className = 'figtip';
+  box.appendChild(tip);
+  const addCard = (f, d) => {
+    const card = figCard(f, d, runId);
+    card.dataset.seq = seqFor(f.id);
+    box.appendChild(card);
+  };
+  const shown = new Set();
+  figs.forEach((f) => {
+    shown.add(f.type);
+    addCard(f, figDataFor(f.type, cd));
+  });
+  // PNG 丢了但数据还在：仍按数据重绘，不出现「明明跑了却什么都没有」
+  [['coefplot', 'F1'], ['placebo', 'F2'], ['event_study', 'F3']].forEach(([type, id]) => {
+    if (shown.has(type)) return;
+    const d = figDataFor(type, cd);
+    if (d) addCard({ id, type, title: FIG_TITLES[type], png: null }, d);
+  });
+  if (!box.querySelector('.figcard')) {
+    box.insertAdjacentHTML('beforeend',
+      `<p class='hint figempty' data-seq='999'>本次运行没有可展示的图。最小运行通常只生成 F1（跨设定系数图）；若估计或编译步骤中断，可能一张图都没有。图表按论文实证流程混排在这里。</p>`);
+  } else if (box.querySelectorAll('.figcard').length === 1) {
+    box.insertAdjacentHTML('beforeend',
+      `<p class='hint figempty' data-seq='999'>本次仅生成 1 张图；勾选 DID / 稳健性后还会出现事件研究与安慰剂分布图。</p>`);
+  }
+  // 用 on* 赋值而非 addEventListener：renderFigures 会被反复调用，避免重复绑定
+  box.onmousemove = (e) => {
+    const t = e.target.closest && e.target.closest('[data-tip]');
+    if (!t) { tip.style.display = 'none'; return; }
+    tip.innerHTML = escHtml(t.getAttribute('data-tip') || '').replace(/\n/g, '<br>');
+    const r = box.getBoundingClientRect();
+    tip.style.left = Math.max(0, Math.min(e.clientX - r.left + 12, r.width - 240)) + 'px';
+    tip.style.top = (e.clientY - r.top + 14) + 'px';
+    tip.style.display = 'block';
+  };
+  box.onmouseleave = () => { tip.style.display = 'none'; };
+  box.onfocusin = (e) => {
+    const t = e.target.closest && e.target.closest('[data-tip]');
+    if (!t) return;
+    tip.innerHTML = escHtml(t.getAttribute('data-tip') || '').replace(/\n/g, '<br>');
+    const r = t.getBoundingClientRect(), b = box.getBoundingClientRect();
+    tip.style.left = Math.max(0, Math.min(r.left - b.left + 10, b.width - 240)) + 'px';
+    tip.style.top = (r.bottom - b.top + 8) + 'px';
+    tip.style.display = 'block';
+  };
+  box.onfocusout = () => { tip.style.display = 'none'; };
+}
+
+function renderTables(manifest) {
+  if (!manifest.tables || !manifest.tables.length) return;
+  const hint = document.getElementById("tables-hint");
+  if (hint) hint.style.display = "none";
+  el.chartsMeta.innerHTML =
+    `<div class="meta"><span class="chip">${manifest.tables.length} 张表 · ${(manifest.figures || []).length} 张图</span>` +
+    `<span class="chip">按论文实证流程排序</span>` +
+    `<span class="chip">${Object.keys(manifest.results || {}).length} 个结果文件</span>` +
+    (manifest.summary && manifest.summary.pages ? `<span class="chip ok">${manifest.summary.pages} 页</span>` : "") + `</div>`;
+  manifest.tables.forEach((t) => {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.dataset.seq = seqFor(t.id);
+    const kind = (t.layout && t.layout.kind) || "regression";
+    const cap = (t.layout && t.layout.caption) || "结果";
+    let body;
+    if (kind === "summary" || kind === "descriptive") body = tableSummary(t);
+    else if (kind === "plain") body = tablePlain(t);
+    else if (kind === "rows") body = tableFromRows(t);
+    else body = tableMatrix(t);
+    const ana = (t.layout && t.layout.analysis) || "";
+    card.innerHTML =
+      `<header><b>${t.id}</b><span class="muted">${cap}</span></header>` + body +
+      (ana ? `<p class="cardana"><b>分析：</b>${escHtml(ana)}</p>` : "");
+    el.charts.appendChild(card);
+  });
+}
+
+function renderResults(manifest) {
+  const r = manifest.results || {};
+  const slim = {};
+  Object.keys(r).forEach((k) => {
+    const row = r[k];
+    const key = row.terms && (row.terms.key || row.terms.did || row.terms.D);
+    slim[k] = {
+      n: row.n, clusters: row.n_clusters, r2_within: row.r2_within,
+      formula: row.formula, sha: (row.sha || "").slice(0, 12),
+      key: key ? { coef: +fmt(key.coef, 4), se: +fmt(key.se, 4), p: key.p } : null,
+    };
+  });
+  el.results.textContent = JSON.stringify(slim, null, 2);
+}
+
+/* 右栏的复现包：有哪些文件就显示哪几个按钮，缺的不留死链接。 */
+const BUNDLE_LABELS = {
+  pdf: ["论文 PDF", (id) => `/api/runs/${id}/paper.pdf?download=1`],
+  docx: ["Word 版", (id) => `/api/runs/${id}/paper.docx`],
+  do: ["Stata do 文件", (id) => `/api/runs/${id}/analysis.do`],
+  csv: ["分析面板 CSV", (id) => `/api/runs/${id}/panel.csv`],
+  tex: ["LaTeX 源码", (id) => `/api/runs/${id}/main.tex`],
+  compare: ["标准误设定比较 PDF", (id) => `/api/runs/${id}/method_compare.pdf?download=1`],
+};
+
+function renderBundle(runId, m) {
+  const box = $("#bundle");
+  const have = (m.downloads || []).filter((k) => BUNDLE_LABELS[k]);
+  if (!have.length) { box.style.display = "none"; return; }
+  $("#bundle-run").textContent = runId;
+  $("#bundle-links").innerHTML = have
+    .map((k) => {
+      const [label, href] = BUNDLE_LABELS[k];
+      const name = k === "csv" ? `econlab-${runId}-panel.csv`
+        : k === "do" ? `econlab-${runId}.do`
+        : k === "tex" ? `econlab-${runId}.tex`
+        : k === "compare" ? `econlab-${runId}-method-compare.pdf`
+        : `econlab-${runId}.${k === "docx" ? "docx" : "pdf"}`;
+      return `<a class="linkbtn" href="${href(runId)}" download="${name}">${label}</a>`;
+    })
+    .join("");
+  box.style.display = "block";
+}
+
+function showDone(runId, m) {
+  const bar = $("#done-bar");
+  const pages = (m.summary && m.summary.pages) || "?";
+  const tables = (m.tables || []).length;
+  bar.style.display = "flex";
+  bar.innerHTML =
+    `<b>最近一次运行：已生成 ${pages} 页论文、${tables} 张表 / ${(m.figures || []).length} 张图</b>` +
+    `<span class="path">输出目录：runs/${runId}/</span>` +
+    `<button class="ghost small" id="go-paper">打开 PDF</button>` +
+    `<button class="ghost small" id="go-tables">看图表</button>` +
+    `<button class="ghost small" id="go-results">看结果 JSON</button>`;
+  $("#go-paper").onclick = () => { activateTab("paper"); };
+  $("#go-tables").onclick = () => { activateTab("tables"); };
+  $("#go-results").onclick = () => { activateTab("results"); };
+}
+
+async function loadManifest(runId) {
+  const res = await fetch(`/api/runs/${runId}/manifest`);
+  const m = await res.json();
+  const pdfHref = `/api/runs/${runId}/paper.pdf`;
+  if (m.has_pdf) {
+    pdfSrc = pdfHref + "#toolbar=1&view=FitH&navpanes=0";
+    // 顶部「下载 PDF」是显式下载：带 ?download=1 让后端发附件头，并给个像样的文件名
+    el.dl.href = pdfHref + "?download=1";
+    el.dl.setAttribute("download", `econlab-${runId}.pdf`);
+    el.dl.style.display = "inline";
+    $("#pdf-open").href = pdfHref;
+    $("#pdf-open").style.display = "inline-block";
+    $("#pdf-dl").href = pdfHref + "?download=1";
+    $("#pdf-dl").setAttribute("download", `econlab-${runId}.pdf`);
+    $("#pdf-dl").style.display = "inline-block";
+    if (m.has_docx) {
+      $("#pdf-word").href = `/api/runs/${runId}/paper.docx`;
+      $("#pdf-word").setAttribute("download", `econlab-${runId}.docx`);
+      $("#pdf-word").style.display = "inline-block";
+    } else {
+      $("#pdf-word").style.display = "none";
+    }
+    const pages = (m.summary && m.summary.pages) || "?";
+    $("#pdf-name").textContent = `econlab-${runId}.pdf · ${pages} 页`;
+    if (document.querySelector("#pane-paper.active")) mountPdf();
+  } else {
+    pdfSrc = null;
+    showPdfEmpty(
+      "这次运行没有留下 PDF",
+      m.status === "done"
+        ? "运行本身已经结束，但目录里找不到 paper/main.pdf（可能是编译中断或产物被清理）。在「新建任务」里再点一次「开始生成论文」即可重新生成。"
+        : "运行还没结束或中途失败。左边日志里能看到停在哪一步。"
+    );
+  }
+  el.charts.innerHTML = "";
+  el.chartsMeta.innerHTML = "";
+  if (m.tables && m.tables.length) renderTables(m);
+  renderFigures(m, runId);   // 独立无条件调用：renderTables 无表时会提前 return
+  sortCharts();              // 图卡与表卡按论文实证流程混排
+  if (m.results && Object.keys(m.results).length) renderResults(m);
+  if (m.steps && m.steps.length) {
+    renderSteps(m.steps.map((s) => ({
+      title: s.title,
+      state: s.ok === null || s.ok === undefined ? "run" : (s.ok ? "ok" : "err"),
+      seconds: s.seconds,
+    })));
+  }
+  if (m.summary && m.summary.ok !== undefined) {
+    setStatus(m.summary.ok ? `完成 · ${m.summary.pages} 页` : "验核未通过", m.summary.ok ? "ok" : "err");
+  }
+  renderBundle(runId, m);
+  if (m.status === "done" && m.has_pdf) showDone(runId, m);
+  return m;
+}
+
+function startStream(runId) {
+  if (es) es.close();
+  const state = {};
+  es = new EventSource(`/api/runs/${runId}/events?after=0`);
+  es.onmessage = (ev) => {
+    const d = JSON.parse(ev.data);
+    if (d.kind === "run.start") {
+      setStatus("生成中", "run");
+      state.steps = (d.steps || []).map((t) => ({ title: t, state: "" }));
+      renderSteps(state.steps);
+      logLine(`[run ${runId}] 开始`, "m");
+    } else if (d.kind === "step.start") {
+      const s = state.steps.find((x) => x.title === d.title);
+      if (s) s.state = "run";
+      renderSteps(state.steps);
+      logLine(`\n▶ ${d.title}`, "");
+    } else if (d.kind === "step.end") {
+      const s = state.steps.find((x) => x.state === "run" && !x.seconds);
+      if (s) { s.state = d.ok ? "ok" : "err"; s.seconds = d.seconds; }
+      renderSteps(state.steps);
+      if (!d.ok) logLine(`✗ ${d.step} 失败`, "e");
+    } else if (d.kind === "log") {
+      logLine(d.text);
+    } else if (d.kind === "run.done") {
+      const sum = d.summary || {};
+      logLine(`\n✓ 完成：${sum.tables || 0} 张表 / ${sum.claims_in_tables || 0} 个 claim / ${sum.pages || 0} 页`, "");
+      setStatus(`完成 · ${sum.pages} 页`, "ok");
+      loadManifest(runId);
+      loadRuns();
+    } else if (d.kind === "run.failed") {
+      setStatus("失败", "err");
+      logLine(`\n✗ 在 ${d.step} 处失败`, "e");
+      $("#submit").disabled = false; el.run.disabled = false;
+    } else if (d.kind === "stream.end") {
+      es.close();
+      $("#submit").disabled = false; el.run.disabled = false;
+    }
+  };
+  es.onerror = () => {
+    if (es) es.close();
+    $("#submit").disabled = false; el.run.disabled = false;
+  };
+}
+
+/* ---------------- 新建任务：设定、数据、提交 ---------------- */
+
+let ds = null;      // 已上传数据集的元信息
+let demo = null;    // 内置示例的变量表
+let cols = [];      // 当前可用的列名
+
+const PRIMARY = [
+  { key: "treat", label: "处理指示", req: true, hint: "0/1，样本期内稳定" },
+  { key: "id", label: "单位标识", req: true, hint: "家庭 / 企业 / 地区 id" },
+  { key: "year", label: "年份", req: true, hint: "整数年" },
+  { key: "mediator", label: "中介变量", req: false, hint: "机制渠道，可留空" },
+  { key: "cluster", label: "聚类层级", req: false, hint: "默认用 id" },
+];
+const ADVANCED = [
+  { key: "did", label: "处理交互项 D", req: false, hint: "已有 treat×post 时可映射" },
+  { key: "region", label: "地区编码", req: false, hint: "地区×年份效应与地区趋势" },
+  { key: "urban", label: "城镇 0/1", req: false, hint: "异质性：城乡" },
+  { key: "edu_high", label: "高教育 0/1", req: false, hint: "异质性：教育" },
+  { key: "east", label: "东部 0/1", req: false, hint: "异质性：区域" },
+  { key: "w", label: "权重", req: false, hint: "留空按等权重" },
+];
+
+const sourceMode = () => (document.querySelector('input[name=src]:checked') || {}).value || "synthetic";
+const designKind = () => $("#f-kind").value;
+
+document.querySelectorAll(".src .opt").forEach((opt) => {
+  opt.onclick = () => {
+    document.querySelectorAll(".src .opt").forEach((o) => o.classList.remove("on"));
+    opt.classList.add("on");
+    opt.querySelector("input").checked = true;
+    $("#upload-box").style.display = opt.dataset.src === "upload" ? "block" : "none";
+    refreshColumns(true);
+  };
+});
+
+$("#f-kind").onchange = () => {
+  const did = designKind() === "did";
+  $("#did-fields").style.display = did ? "grid" : "none";
+  $("#panel-design").style.display = did ? "none" : "block";
+  $("#analysis-plan").style.display = did ? "none" : "block";
+  if (ds) $("#mapping-box").style.display = did ? "block" : "none";
+  refreshColumns(true);
+};
+
+const drop = $("#drop"), fileInput = $("#file");
+drop.onclick = () => fileInput.click();
+["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("on"); }));
+["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("on"); }));
+drop.addEventListener("drop", (e) => { if (e.dataTransfer.files.length) upload(e.dataTransfer.files[0]); });
+fileInput.onchange = () => { if (fileInput.files.length) upload(fileInput.files[0]); };
+
+async function upload(file) {
+  $("#file-info").textContent = `正在解析 ${file.name} …`;
+  const fd = new FormData();
+  fd.append("file", file);
+  try {
+    const res = await fetch("/api/datasets", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "上传失败");
+    ds = data;
+    renderDataset(data, file.name);
+    refreshColumns(true);
+  } catch (e) {
+    $("#file-info").textContent = "上传失败：" + e.message;
+  }
+}
+
+function renderDataset(meta, name) {
+  const panel = (meta.guess || {}).panel || {};
+  $("#file-info").innerHTML =
+    `<b>${name || meta.file}</b> · ${meta.n_rows} 行 × ${meta.n_cols} 列` +
+    (panel.n_units ? ` · ${panel.n_units} 个单位` : "") +
+    (panel.years ? ` · ${panel.years[0]}—${panel.years[1]}` : "") +
+    (panel.balanced === true ? ` · 平衡面板` : panel.balanced === false ? ` · 非平衡面板` : "");
+
+  const prev = meta.preview || {};
+  if (prev.columns && prev.rows) {
+    let html = "<table><thead><tr><th>" + prev.columns.slice(0, 8).join("</th><th>") + "</th></tr></thead><tbody>";
+    prev.rows.forEach((r) => { html += "<tr><td>" + r.slice(0, 8).join("</td><td>") + "</td></tr>"; });
+    html += "</tbody></table>";
+    $("#preview").innerHTML = html;
+    $("#preview").style.display = "block";
+  }
+  if (designKind() === "did") buildMappingGrid(meta);
+}
+
+function buildMappingGrid(meta) {
+  const guess = meta.guess || {};
+  const list = (meta.columns || []).map((c) => c.name);
+  const option = (c, sel) => `<option value="${c}"${c === sel ? " selected" : ""}>${c}</option>`;
+  const blank = (sel) => `<option value=""${!sel ? " selected" : ""}>（不映射）</option>`;
+  $("#mapgrid").innerHTML = PRIMARY.map((f) => {
+    const sel = guess[f.key === "mediator" ? "m" : f.key === "year" ? "time" : f.key] || "";
+    return `<label><b>${f.label}</b>${f.req ? '<span class="req">*</span>' : ""}<br><span style="font-size:11px">${f.hint}</span></label>` +
+      `<select data-role="${f.key}">${blank(sel)}${list.map((c) => option(c, sel)).join("")}</select>`;
+  }).join("");
+  $("#mapgrid-adv").innerHTML = ADVANCED.map((f) => {
+    const sel = guess[f.key] || "";
+    return `<label><b>${f.label}</b><br><span style="font-size:11px">${f.hint}</span></label>` +
+      `<select data-role="${f.key}">${blank(sel)}${list.map((c) => option(c, sel)).join("")}</select>`;
+  }).join("");
+  $("#mapping-box").style.display = "block";
+  $("#map-err").textContent = "";
+  if (guess.shock_year && !$("#f-year").value) $("#f-year").value = guess.shock_year;
+}
+
+function collectMapping() {
+  const map = {};
+  document.querySelectorAll("#mapgrid select, #mapgrid-adv select").forEach((s) => {
+    if (s.value) map[s.dataset.role] = s.value;
+  });
+  return map;
+}
+
+/* ---- 变量下拉：示例用内置表，上传用数据列 ---- */
+
+// 列的"可用范围"按语义收敛一下，免得用户在下拉里选到注定跑不出来的列：
+// 中介变量与替换指标必须是数值（文本列没法回归），处理组必须是 0/1。
+// 内置示例不带 kind 字段，就退回 binary 标记；两样都没有时按数值处理，不挡人。
+function kindOf(name) {
+  const m = colMeta(name) || {};
+  if (m.kind) return m.kind;
+  if (m.binary) return "bin";
+  return "num";
+}
+const numericCols = () => cols.filter((c) => kindOf(c) !== "text");
+const binaryCols = () => cols.filter((c) => kindOf(c) === "bin" || colMeta(c).binary === true);
+
+/* DID 处理组：0/1 只是必要条件，还必须对应一次外生政策冲击。
+   数据画像只自动映射名称带政策语义的列；其余 0/1 列（soe、public 这类单位内
+   恒定的企业属性）仍列出供人工确认，但在下拉里标成「属性列」并给出警示。 */
+const TREAT_HINTS = ["treat", "policy", "pilot", "reform", "shock", "experiment",
+  "intervention", "did_", "政策", "试点", "处理组", "实验组", "干预", "改革", "冲击"];
+const isPolicyTreat = (n) => TREAT_HINTS.some((h) => String(n || "").toLowerCase().includes(h));
+
+function fillTreatSelect(reset) {
+  const node = $("#d-treat");
+  if (!node) return;
+  const bins = binaryCols();
+  const upload = sourceMode() === "upload" && ds;
+  const demoTreat = (demo && demo.design && demo.design.did) ? demo.design.did.treat : "";
+  const g = (ds && ds.guess) || {};
+  const guessed = upload && g.treat && isPolicyTreat(g.treat) && bins.includes(g.treat) ? g.treat : "";
+  const want = reset ? (upload ? guessed : (demoTreat || "")) : node.value;
+  node.innerHTML = `<option value="">（不用）</option>` + bins.map((c) =>
+    `<option value="${escHtml(c)}">${escHtml(c)} · ${isPolicyTreat(c) ? "政策分组" : "属性列（慎选）"}</option>`
+  ).join("");
+  node.value = want && bins.includes(want) ? want : "";
+}
+
+function updateTreatHint() {
+  const box = $("#d-treat-hint"), ybox = $("#d-year-hint");
+  if (!box || !ybox) return;
+  const bins = binaryCols(), good = bins.filter(isPolicyTreat), cur = $("#d-treat").value;
+  let msg = "", warn = false;
+  if (!bins.length) {
+    msg = "这份数据没有 0/1 列，无法指定处理组；DID 需要一次外生政策冲击。";
+    warn = true;
+  } else if (!cur) {
+    msg = good.length
+      ? `识别到政策分组列：${good.join("、")}。处理组须来自外生政策冲击，且样本期内保持稳定。`
+      : `未找到名称含 treat / 政策 / 试点 的 0/1 列。当前 0/1 列：${bins.join("、")}；企业性质、地区等时间不变属性不是政策分组，除非确实对应一次冲击，否则不要勾 DID。`;
+    warn = !good.length;
+  } else if (!isPolicyTreat(cur)) {
+    msg = `「${cur}」看起来是个体属性而非政策分组。DID 的处理组必须来自外生政策冲击；若它只是企业性质、地区等固定属性，请取消勾选 DID。`;
+    warn = true;
+  } else {
+    msg = `「${cur}」已识别为政策分组，请核对右侧政策实施年份是否真实。`;
+  }
+  box.textContent = msg;
+  box.className = "hint treathint" + (warn ? " warn" : "");
+
+  const panel = (ds && ds.guess && ds.guess.panel) || {};
+  let yWarn = false;
+  if (sourceMode() === "upload" && panel.years) {
+    const yr = Number($("#d-year").value), lo = panel.years[0], hi = panel.years[1];
+    let ymsg = `数据年份 ${lo}—${hi}。`;
+    if (yr < lo || yr > hi) {
+      ymsg += `政策年 ${yr} 不在样本期内，DID 无法估计。`; yWarn = true;
+    } else if (yr >= hi) {
+      ymsg += "政策年是样本末年，之后没有观测，事件研究估不出政策后效应。"; yWarn = true;
+    } else {
+      ymsg += "请填真实的政策实施年份，不要用内置示例的默认值。";
+    }
+    ybox.textContent = ymsg;
+    ybox.className = "hint treathint" + (yWarn ? " warn" : "");
+  } else {
+    ybox.textContent = "";
+    ybox.className = "hint treathint";
+  }
+}
+if ($("#d-treat")) $("#d-treat").addEventListener("change", updateTreatHint);
+if ($("#d-year")) $("#d-year").addEventListener("input", updateTreatHint);
+
+function refreshColumns(reset) {
+  const upload = sourceMode() === "upload";
+  if (upload && ds) cols = (ds.columns || []).map((c) => c.name);
+  else cols = demo && demo.columns ? demo.columns.map((c) => c.name) : [];
+  const hint = $("#brief-source-hint");
+  if (hint) hint.textContent = upload && ds
+    ? `将按「${ds.file || "已上传数据"}」的 ${cols.length} 列识别变量`
+    : "将按内置示例数据的列识别变量；上传自己的数据后按实际列识别";
+  fillDesignSelects(reset);
+  updateBlueprint();
+}
+
+function fillOptional(sel, values, selected) {
+  const node = $(sel);
+  node.innerHTML = `<option value="">（不用）</option>` +
+    values.filter(Boolean).map((c) => `<option value="${c}">${c}</option>`).join("");
+  node.value = selected || "";
+}
+
+function fillSelect(sel, options, multi, selected) {
+  const node = $(sel);
+  const keep = multi ? new Set(Array.from(node.selectedOptions).map((o) => o.value)) : node.value;
+  node.innerHTML = options.map((c) => `<option value="${c}">${c}</option>`).join("");
+  const want = selected || (multi ? Array.from(keep) : (keep ? [keep] : []));
+  Array.from(node.options).forEach((o) => { o.selected = want.includes(o.value); });
+}
+
+const ROB_KINDS = {
+  winsor: { label: "1%/99% 缩尾", params: [] },
+  alt: { label: "替换因变量", params: ["col"] },
+  replace_key: { label: "替换核心解释变量", params: ["col"] },
+  lag: { label: "核心解释变量滞后", params: ["order"] },
+  subsample_year: { label: "缩短样本区间", params: ["years"] },
+  subsample: { label: "自定义子样本", params: ["cond"] },
+  iv: { label: "两阶段最小二乘 2SLS", params: ["col"] },
+  weight: { label: "加权估计", params: ["col"] },
+  quadratic: { label: "平方项（非线性）", params: [] },
+  quantile: { label: "分位数回归 25/50/75", params: [] },
+};
+const HET_MODES = {
+  auto: "自动（0/1 按取值，连续按中位数）",
+  binary: "按 0/1 取值",
+  median: "按中位数分高低",
+  mean: "按均值分高低",
+  cut: "按指定阈值分高低",
+  values: "按取值逐组（如东/中/西）",
+};
+const HET_PRESETS = [
+  { label: "产权性质", mode: "binary" },
+  { label: "行业特征", mode: "auto" },
+  { label: "企业规模", mode: "median" },
+  { label: "地域特征", mode: "binary" },
+];
+const OPS = ["==", "!=", ">=", "<=", ">", "<"];
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const opts = (values, selected) =>
+  values.map((v) => `<option value="${esc(v)}"${v === selected ? " selected" : ""}>${esc(v)}</option>`).join("");
+
+function colMeta(name) {
+  if (sourceMode() === "upload" && ds) return (ds.columns || []).find((c) => c.name === name) || {};
+  return (demo && demo.columns ? demo.columns : []).find((c) => c.name === name) || {};
+}
+
+/* ---- 异质性：一行一个分组变量 ---- */
+
+function addHetRow(spec) {
+  spec = spec || {};
+  const name = spec.var || "";
+  const mode = spec.mode || "auto";
+  const meta = colMeta(name);
+  const guessMode = spec.mode || (meta.binary ? "binary" : "auto");
+  const div = document.createElement("div");
+  div.className = "row het";
+  div.innerHTML =
+    `<select class="het-var">${opts([""].concat(cols), name)}</select>` +
+    `<select class="het-mode">${Object.entries(HET_MODES)
+      .map(([k, v]) => `<option value="${k}"${k === guessMode ? " selected" : ""}>${v}</option>`)
+      .join("")}</select>` +
+    `<input class="het-cut" type="number" step="any" placeholder="阈值" value="${spec.cut ?? ""}" />` +
+    `<input class="het-values" type="text" placeholder="取值，逗号分隔：东部,中部,西部" ` +
+      `value="${esc((spec.values || []).join(","))}" style="display:none" />` +
+    `<div class="param"><input class="het-hi" type="text" placeholder="高" value="${esc((spec.labels || [])[0] || "")}" />` +
+    `<input class="het-lo" type="text" placeholder="低" value="${esc((spec.labels || [])[1] || "")}" /></div>` +
+    `<button class="del" type="button" title="删除">×</button>`;
+  div.querySelector(".del").onclick = () => { div.remove(); updateFormula(); };
+  // 阈值框只在"按指定阈值"档可填；取值框只在"按取值逐组"档可填。
+  // 禁用态与提示语都走同一个函数，避免切档之后 title 还停在旧文案上。
+  const cutInput = div.querySelector(".het-cut");
+  const valInput = div.querySelector(".het-values");
+  const modeSelect = div.querySelector(".het-mode");
+  const syncCut = () => {
+    const isCut = modeSelect.value === "cut";
+    const isVals = modeSelect.value === "values";
+    cutInput.disabled = !isCut;
+    cutInput.style.display = isVals ? "none" : "";
+    cutInput.title = isCut
+      ? "分组阈值：大于该值记为「高」，小于等于记为「低」"
+      : "先在左边选「按指定阈值分高低」，这里才能填";
+    valInput.style.display = isVals ? "" : "none";
+    valInput.title = isVals ? "每个取值单独成一组，逗号分隔；留空则用数据里的全部取值" : "";
+    return isCut;
+  };
+  syncCut();
+  // 必须跳过 .het-mode 本身：下面的批量绑定会把它的 onchange 整个换掉，
+  // 阈值框就永远解不了禁（用户反馈的那个问题）。
+  modeSelect.onchange = () => {
+    if (syncCut() && modeSelect.value === "cut" && !cutInput.value) cutInput.focus();
+    updateFormula();
+  };
+  div.querySelectorAll("select:not(.het-mode)").forEach((s) => (s.onchange = updateFormula));
+  $("#het-rows").appendChild(div);
+  return div;
+}
+
+function collectHet() {
+  return Array.from(document.querySelectorAll("#het-rows .row.het"))
+    .map((r) => {
+      const v = r.querySelector(".het-var").value;
+      const mode = r.querySelector(".het-mode").value;
+      if (!v) return null;
+      const cutRaw = r.querySelector(".het-cut").value;
+      const item = {
+        var: v,
+        mode,
+        cut: mode === "cut" && cutRaw !== "" ? Number(cutRaw) : null,
+        labels: [r.querySelector(".het-lo").value.trim(), r.querySelector(".het-hi").value.trim()].filter(Boolean),
+      };
+      if (mode === "values") {
+        const valRaw = r.querySelector(".het-values").value || "";
+        item.values = valRaw.split(/[,，]/).map((x) => x.trim()).filter(Boolean);
+        // 多分类的标签顺序与取值一致，不做高低翻转
+        return item;
+      }
+      return item;
+    })
+    .filter(Boolean)
+    // labels 约定是 [高, 低]，界面里先填高再填低更符合阅读顺序，这里翻一次
+    .map((s) => (s.mode === "values" ? s : { ...s, labels: s.labels.length === 2 ? [s.labels[1], s.labels[0]] : s.labels }));
+}
+
+/* ---- 稳健性：一行一项检验，参数随类型变化 ---- */
+
+function robParams(kind, spec) {
+  spec = spec || {};
+  const need = ROB_KINDS[kind].params;
+  if (need.includes("col")) {
+    return `<select class="rob-var">${opts([""].concat(numericCols()), spec.var || "")}</select>`;
+  }
+  if (need.includes("order")) {
+    return `<input class="rob-order" type="number" min="1" max="5" value="${spec.order || 1}" style="max-width:80px" /> <span style="font-size:12px;color:#6b7280">期</span>`;
+  }
+  if (need.includes("years")) {
+    return (
+      `<input class="rob-ymin" type="number" placeholder="起始年" value="${spec.year_min ?? ""}" style="max-width:100px" />` +
+      `<span style="font-size:12px;color:#6b7280">—</span>` +
+      `<input class="rob-ymax" type="number" placeholder="截止年" value="${spec.year_max ?? ""}" style="max-width:100px" />`
+    );
+  }
+  if (need.includes("cond")) {
+    return (
+      `<select class="rob-var">${opts([""].concat(numericCols()), spec.var || "")}</select>` +
+      `<select class="rob-op">${opts(OPS, spec.op || "==")}</select>` +
+      `<input class="rob-val" type="number" step="any" placeholder="取值" value="${spec.value ?? ""}" style="max-width:90px" />`
+    );
+  }
+  return `<span style="font-size:12px;color:#6b7280">不需要额外参数</span>`;
+}
+
+function addRobRow(spec) {
+  spec = spec || {};
+  const kind = spec.kind || "winsor";
+  const div = document.createElement("div");
+  div.className = "row rob";
+  div.innerHTML =
+    `<select class="rob-kind">${Object.entries(ROB_KINDS)
+      .map(([k, v]) => `<option value="${k}"${k === kind ? " selected" : ""}>${v.label}</option>`)
+      .join("")}</select>` +
+    `<div class="param">${robParams(kind, spec)}</div>` +
+    `<button class="del" type="button" title="删除">×</button>`;
+  div.querySelector(".del").onclick = () => { div.remove(); updateFormula(); };
+  div.querySelector(".rob-kind").onchange = (e) => {
+    const keep = { kind: e.target.value };
+    div.querySelector(".param").innerHTML = robParams(e.target.value, keep);
+    div.querySelector(".param").querySelectorAll("select").forEach((s) => (s.onchange = updateFormula));
+    updateFormula();
+  };
+  div.querySelector(".param").querySelectorAll("select").forEach((s) => (s.onchange = updateFormula));
+  $("#rob-rows").appendChild(div);
+  return div;
+}
+
+function collectRob() {
+  return Array.from(document.querySelectorAll("#rob-rows .row.rob"))
+    .map((r) => {
+      const kind = r.querySelector(".rob-kind").value;
+      const need = ROB_KINDS[kind].params;
+      const item = { kind };
+      if (need.includes("col") || need.includes("cond")) item.var = r.querySelector(".rob-var").value;
+      if (need.includes("cond")) {
+        item.op = r.querySelector(".rob-op").value;
+        const v = r.querySelector(".rob-val").value;
+        item.value = v === "" ? null : Number(v);
+      }
+      if (need.includes("order")) item.order = Number(r.querySelector(".rob-order").value) || 1;
+      if (need.includes("years")) {
+        item.year_min = r.querySelector(".rob-ymin").value ? Number(r.querySelector(".rob-ymin").value) : null;
+        item.year_max = r.querySelector(".rob-ymax").value ? Number(r.querySelector(".rob-ymax").value) : null;
+      }
+      return item;
+    })
+    .filter((it) => {
+      const need = ROB_KINDS[it.kind].params;
+      if (need.includes("col") && !it.var) return false;
+      if (need.includes("cond") && (!it.var || it.value === null)) return false;
+      if (need.includes("years") && it.year_min === null && it.year_max === null) return false;
+      return true;
+    });
+}
+
+function setPlan(sid, on) {
+  const box = $("#plan-" + sid);
+  if (box) box.classList.toggle("on", on);
+}
+
+/* ---- 下拉框填充 ---- */
+
+function fillDesignSelects(reset) {
+  const upload = sourceMode() === "upload" && ds;
+  const guess = upload ? (ds.design || ds.guess || {}) : (demo && demo.design ? demo.design : {});
+
+  const outcome = guess.outcome || cols[0] || "";
+  const key = ((guess.key || [])[0]) || cols[1] || "";
+  let controls = (guess.controls || []).filter((c) => c !== outcome && c !== key).slice(0, 6);
+  if (!controls.length) controls = cols.filter((c) => c !== outcome && c !== key).slice(1, 4);
+  const fe = (guess.fe || []).slice(0, 4);
+  const cluster = guess.cluster || fe[0] || outcome;
+  const weight = guess.weight || "";
+
+  fillSelect("#v-outcome", cols, false, reset ? [outcome] : null);
+  fillMulti("#v-key", cols, reset ? [key] : null);
+  fillMulti("#v-controls", cols, reset ? controls : null);
+  fillMulti("#v-fe", cols, reset ? fe : null);
+  fillSelect("#v-cluster", cols, false, reset ? [cluster] : null);
+  // 聚类层级可以留空：加一个空选项，选它表示"不聚类"，标准误退回异方差稳健（HC1）。
+  // 没有这一项的话下拉框里只有列名，用户想不聚类也无从表达。聚类不是必填项——
+  // 混合 OLS 没有面板结构可聚，硬凑一层只会让标准误看起来"更保守"而并无道理。
+  const clusterSel = $("#v-cluster");
+  if (clusterSel && !clusterSel.querySelector('option[value=""]')) {
+    const noneOpt = document.createElement("option");
+    noneOpt.value = "";
+    noneOpt.textContent = "（不聚类：异方差稳健）";
+    clusterSel.insertBefore(noneOpt, clusterSel.firstChild);
+  }
+  fillOptional("#v-weight", cols, reset ? weight : $("#v-weight").value);
+  fillTreatSelect(reset);
+  fillMulti("#m-vars", numericCols(), reset ? (guess.mediators || []) : null);
+
+  if (reset) {
+    $("#het-rows").innerHTML = "";
+    (guess.het || []).forEach((h) => addHetRow(h));
+    $("#rob-rows").innerHTML = "";
+    (guess.robust || []).forEach((r) => addRobRow(r));
+    const did = guess.did || {};
+    $("#p-did").checked = !!did.enabled;
+    if (did.policy_year) $("#d-year").value = did.policy_year;
+    if (did.event_window) $("#d-window").value = did.event_window;
+    if (did.placebo) $("#d-placebo").value = did.placebo;
+    $("#p-mech").checked = !!(guess.mediators || []).length;
+    $("#p-het").checked = (guess.het || []).length > 0;
+    $("#p-rob").checked = (guess.robust || []).length > 0;
+    ["did", "mech", "het", "rob"].forEach((k) => setPlan(k, $("#p-" + k).checked));
+  }
+  updateTreatHint();
+  renderPresets();
+  updateFormula();
+}
+
+/* ---- 文字输入：把 /api/brief/parse 的结果回填到现有表单控件 ----
+   刻意只操作表单，不直接提交：用户能看见每个识别结果、改错了也能手动纠正，
+   随后走的是与勾选输入完全相同的 collectDesign -> /api/runs 链路。 */
+function applyBrief(data) {
+  const d = data.design || {};
+  const has = (v) => v !== null && v !== undefined && v !== "";
+  if (has(d.outcome) && cols.includes(d.outcome)) fillSelect("#v-outcome", cols, false, [d.outcome]);
+  if ((d.key || []).length) fillMulti("#v-key", cols, d.key);
+  if ((d.controls || []).length) fillMulti("#v-controls", cols, d.controls);
+  if ((d.fe || []).length) fillMulti("#v-fe", cols, d.fe);
+  if (has(d.cluster)) fillSelect("#v-cluster", cols, false, [d.cluster]);
+  if (has(d.weight)) fillOptional("#v-weight", cols, d.weight);
+  else fillOptional("#v-weight", cols, "");
+
+  $("#p-mech").checked = (d.mediators || []).length > 0;
+  if ($("#p-mech").checked) fillMulti("#m-vars", numericCols(), d.mediators);
+  $("#p-het").checked = (d.het || []).length > 0;
+  if ($("#p-het").checked) {
+    $("#het-rows").innerHTML = "";
+    (d.het || []).forEach((h) => addHetRow(h));
+  }
+  $("#p-rob").checked = (d.robust || []).length > 0;
+  if ($("#p-rob").checked) {
+    $("#rob-rows").innerHTML = "";
+    (d.robust || []).forEach((r) => addRobRow(r));
+  }
+  const did = d.did || {};
+  $("#p-did").checked = !!did.enabled;
+  fillTreatSelect(true);
+  if (has(did.treat) && Array.from($("#d-treat").options).some((o) => o.value === did.treat)) {
+    $("#d-treat").value = did.treat;
+  }
+  if (has(did.policy_year)) $("#d-year").value = did.policy_year;
+  if (has(did.event_window)) $("#d-window").value = did.event_window;
+  if (has(did.placebo)) $("#d-placebo").value = did.placebo;
+  ["did", "mech", "het", "rob"].forEach((k) => setPlan(k, $("#" + "p-" + k).checked));
+  updateFormula();
+}
+
+function briefSource() {
+  if (sourceMode() === "upload" && ds) return "dataset:" + ds.dataset_id;
+  return "demo";
+}
+
+function renderBriefFeedback(data) {
+  const box = $("#brief-feedback");
+  if (!box) return;
+  const ok = (data.receipt || []).filter((r) => r.status !== "miss").length;
+  const miss = data.unresolved || [];
+  const parts = [`<b>已填入 ${ok} 项设定</b>，请在下面核对后再点「开始生成论文」。`];
+  if ((data.receipt || []).length) {
+    const lines = (data.receipt || []).slice(0, 10).map((r) =>
+      `<li>${escHtml(r.field)} ← ${escHtml(r.value)}${r.status === "guess" || r.status === "alias" || r.status === "fuzzy" || r.status === "values" ? `（${escHtml(r.status)}）` : ""}</li>`
+    ).join("");
+    parts.push(`<details style="margin-top:6px"><summary>查看识别回执</summary><ul style="margin:6px 0 0 18px">${lines}</ul></details>`);
+  }
+  if (miss.length) {
+    parts.push(`<div style="color:#b91c1c;margin-top:6px"><b>${miss.length} 项没识别出来，需手动确认：</b><ul style="margin:6px 0 0 18px">` +
+      miss.map((m) => `<li>${escHtml(m.field)}：${escHtml(m.value)} — ${escHtml(m.reason)}</li>`).join("") + `</ul></div>`);
+  }
+  if ((data.warnings || []).length) {
+    parts.push(`<div style="color:#a16207;margin-top:6px">提示：${data.warnings.map(escHtml).join("；")}</div>`);
+  }
+  box.innerHTML = parts.join("");
+  // 文字里若说了要跑哪些组件，同步勾选框（中枢会再补依赖底座）
+  if ((data.components || []).length) setSelectedComponents(data.components);
+}
+
+function renderPresets() {
+  const hetBox = $("#het-presets");
+  if (hetBox && !hetBox.dataset.done) {
+    hetBox.dataset.done = "1";
+    HET_PRESETS.forEach((p) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ghost small";
+      b.textContent = "＋" + p.label;
+      b.onclick = () => {
+        const hit = cols.find((c) => c.includes(p.label.slice(0, 2))) || cols.find((c) => c === p.label);
+        addHetRow({ var: hit || cols[0], mode: hit ? p.mode : "auto" });
+        updateFormula();
+      };
+      hetBox.appendChild(b);
+    });
+  }
+  const robBox = $("#rob-presets");
+  if (robBox && !robBox.dataset.done) {
+    robBox.dataset.done = "1";
+    const quick = [
+      ["常用组合", [{ kind: "winsor" }, { kind: "alt" }, { kind: "lag" }]],
+      ["缩尾 + 滞后", [{ kind: "winsor" }, { kind: "lag" }]],
+      ["缩短区间", [{ kind: "subsample_year" }]],
+      ["2SLS", [{ kind: "iv" }]],
+    ];
+    quick.forEach(([label, items]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ghost small";
+      b.textContent = "＋" + label;
+      b.onclick = () => { items.forEach((it) => addRobRow(it)); updateFormula(); };
+      robBox.appendChild(b);
+    });
+  }
+}
+
+/* 多选控件：勾选列表。原生 <select multiple> 必须按 Ctrl 点选，
+   用户根本不会去试——所以这里一项一行，点一下选上、再点取消。 */
+function isMulti(node) { return !!node && node.dataset.multi === "1"; }
+
+function syncCount(node) {
+  const badge = document.getElementById(node.id + "-cnt");
+  if (!badge) return;
+  const n = (node._order || []).length;
+  badge.textContent = n ? `已选 ${n} 项` : "";
+}
+
+function fillMulti(sel, options, selected) {
+  const node = $(sel);
+  node.dataset.multi = "1";
+  const alive = new Set(options);
+  const prev = (node._order || []).filter((v) => alive.has(v));
+  // selected 为 null 表示"保留用户当前选择"，只在变量表变化时丢掉已不存在的列
+  const wanted = selected ? selected.filter((v) => alive.has(v)) : prev;
+  const want = new Set(wanted);
+  node._order = wanted.slice();
+  node.innerHTML = options.length
+    ? options
+        .map(
+          (c) =>
+            `<label class="ms-item"><input type="checkbox" value="${esc(c)}"${want.has(c) ? " checked" : ""}>` +
+            `<span title="${esc(c)}">${esc(c)}</span></label>`
+        )
+        .join("")
+    : `<div class="ms-empty">暂无可用变量</div>`;
+  node.querySelectorAll("input").forEach((box) => {
+    box.onchange = () => {
+      const v = box.value;
+      node._order = (node._order || []).filter((x) => x !== v);
+      if (box.checked) node._order.push(v);
+      syncCount(node);
+      updateFormula();
+    };
+  });
+  syncCount(node);
+}
+
+function pick(sel) {
+  const node = $(sel);
+  if (!isMulti(node)) return Array.from(node.selectedOptions).map((o) => o.value);
+  const checked = Array.from(node.querySelectorAll("input:checked")).map((i) => i.value);
+  const order = (node._order || []).filter((v) => checked.includes(v));
+  // _order 只记点击顺序；万一有预填没进顺序表，补在末尾，避免漏掉勾中的列
+  return order.concat(checked.filter((v) => !order.includes(v)));
+}
+
+function collectDesign() {
+  // 因变量不能同时当解释变量，核心变量也不该重复进控制变量：
+  // 多选之后用户很容易两处都勾上，估计层再遇到就会共线报"变量被吸收"。
+  const outcome = $("#v-outcome").value || null;
+  const keys = pick("#v-key").filter((c) => c !== outcome);
+  const used = new Set([outcome, ...keys]);
+  const d = {
+    kind: designKind(),
+    outcome,
+    key: keys,
+    controls: pick("#v-controls").filter((c) => !used.has(c)),
+    fe: pick("#v-fe"),
+    cluster: $("#v-cluster").value || null,
+    weight: $("#v-weight").value || null,
+    year_min: $("#v-ymin").value ? Number($("#v-ymin").value) : null,
+    year_max: $("#v-ymax").value ? Number($("#v-ymax").value) : null,
+    mediators: $("#p-mech").checked ? pick("#m-vars") : [],
+    het: $("#p-het").checked ? collectHet() : [],
+    robust: $("#p-rob").checked ? collectRob() : [],
+    // 旧字段：只支持 0/1 分组，保留是为了让旧接口与旧结果仍能读
+    groups: [],
+    alt_outcome: null,
+    did: {
+      enabled: $("#p-did").checked,
+      treat: $("#d-treat").value || null,
+      policy_year: Number($("#d-year").value) || 2014,
+      event_window: Number($("#d-window").value) || 3,
+      placebo: Number($("#d-placebo").value) || 0,
+    },
+  };
+  return d;
+}
+
+function updateFormula() {
+  const box = $("#formula");
+  if (designKind() === "did") {
+    box.textContent = "treat × post 的双向固定效应基准，另加事件研究、机制、异质性与置换检验。";
+    updateBlueprint();
+    return;
+  }
+  const d = collectDesign();
+  if (!d.outcome || !d.key.length) { box.textContent = "选一个因变量和至少一个核心解释变量。"; updateBlueprint(); return; }
+  const rh = d.key.concat(d.controls).join(" + ");
+  const fe = d.fe.length ? " | " + d.fe.join(" + ") : "";
+  const extra = [];
+  if (d.did.enabled) extra.push(d.did.treat ? `DID（${d.did.treat}×${d.did.policy_year}）` : "DID（缺处理组）");
+  if (d.mediators.length) extra.push(`机制 ${d.mediators.join("、")}`);
+  if (d.het.length) extra.push(`异质性 ${d.het.length} 组`);
+  if (d.robust.length) extra.push(`稳健性 ${d.robust.length} 项`);
+  box.innerHTML =
+    `${esc(d.outcome)} ~ ${esc(rh)}${esc(fe)}` +
+    `<br><span style="color:#6b7280">聚类到 ${esc(d.cluster || "—")}；固定效应 ${d.fe.length} 组；` +
+    `控制变量 ${d.controls.length} 个` +
+    (extra.length ? `；另加 ${esc(extra.join("，"))}` : "；只跑描述统计与基准回归") +
+    `</span>`;
+  updateBlueprint();
+}
+
+["#v-outcome", "#v-key", "#v-controls", "#v-fe", "#v-cluster", "#v-weight", "#v-ymin", "#v-ymax",
+ "#m-vars", "#d-treat", "#d-year", "#d-window", "#d-placebo"]
+  .forEach((s) => { const n = $(s); if (n && !isMulti(n)) n.onchange = updateFormula; });
+
+["p-did", "p-mech", "p-het", "p-rob"].forEach((id) => {
+  const n = $("#" + id);
+  if (!n) return;
+  n.onchange = () => { setPlan(id.slice(2), n.checked); updateFormula(); };
+});
+
+$("#het-add").onclick = () => { addHetRow({ mode: "auto" }); updateFormula(); };
+$("#rob-add").onclick = () => { addRobRow({ kind: "winsor" }); updateFormula(); };
+
+/* 文字输入 -> 解析 -> 回填表单。只解析不跑；跑不跑由用户点「开始生成论文」决定。 */
+/* ---------- 组件调度：勾选、回执、速览 ---------- */
+const COMPONENT_META = [
+  { id: "C7", name: "描述统计", hint: "全样本与分组比较" },
+  { id: "C1", name: "基准回归", hint: "四列递进，主设定" },
+  { id: "C2", name: "口径一致性", hint: "标准误/聚类口径对照" },
+  { id: "C3", name: "异质性分析", hint: "按分组切样本" },
+  { id: "C4", name: "稳健性检验", hint: "替换/缩尾/滞后/IV" },
+  { id: "C5", name: "中介机制", hint: "三步法与 Sobel" },
+  { id: "C6", name: "双重差分", hint: "DID 与事件研究" },
+];
+const COMPONENT_IDS = COMPONENT_META.map((c) => c.id);
+
+function renderComponentList() {
+  const box = $("#comp-list");
+  if (!box) return;
+  if (!box.children.length) {
+    box.innerHTML = COMPONENT_META.map((c) => `
+      <label class="comp-item" data-c="${c.id}">
+        <input type="checkbox" value="${c.id}" />
+        <span><b>${c.id} ${escHtml(c.name)}</b><span>${escHtml(c.hint)}</span></span>
+      </label>`).join("");
+    box.querySelectorAll("input").forEach((i) => {
+      i.onchange = () => {
+        i.closest(".comp-item").classList.toggle("on", i.checked);
+        // hint 要跟着当前勾选走，不能停在 setSelectedComponents 上次传入的值
+        const n = selectedComponents().length;
+        const hint = $("#comp-hint");
+        if (hint) {
+          hint.textContent = n === 0
+            ? "未选组件：点「开始生成论文」按表单勾选跑完整论文。"
+            : n === COMPONENT_IDS.length
+              ? "全部组件已选：点「开始生成论文」出完整论文。"
+              : `已选 ${n} 个组件：点「只跑所选组件（速览）」出表/图/分析，不出 PDF。`;
+        }
+      };
+    });
+  }
+}
+function selectedComponents() {
+  return Array.from(document.querySelectorAll("#comp-list input:checked")).map((i) => i.value);
+}
+function setSelectedComponents(ids) {
+  renderComponentList();
+  const want = new Set(ids || []);
+  document.querySelectorAll("#comp-list input").forEach((i) => {
+    i.checked = want.has(i.value);
+    i.closest(".comp-item").classList.toggle("on", i.checked);
+  });
+  const hint = $("#comp-hint");
+  if (hint) {
+    hint.textContent = want.size === COMPONENT_IDS.length
+      ? "全部组件已选：点「开始生成论文」出完整论文。"
+      : want.size ? `已选 ${want.size} 个组件：点「只跑所选组件（速览）」出表/图/分析，不出 PDF。` : "未选组件：点「开始生成论文」按表单勾选跑完整论文。";
+  }
+}
+renderComponentList();
+setSelectedComponents(COMPONENT_IDS);
+
+if ($("#comp-all")) $("#comp-all").onclick = () => setSelectedComponents(COMPONENT_IDS);
+if ($("#comp-none")) $("#comp-none").onclick = () => setSelectedComponents([]);
+
+function snapshotTable(t) {
+  const cols = (t.columns || []).map((k) => ({ key: k, label: k, align: "right" }));
+  if (cols.length) cols[0].align = "left";
+  return quickTable({ columns: cols, rows: t.rows || [] });
+}
+function snapshotChartView(c) {
+  const pts = (c.data && c.data.points) || [];
+  if (!pts.length) return "";
+  const W = 640, H = 40 + pts.length * 26, L = 190, R = 60;
+  const xs = pts.flatMap((p) => [p.lo, p.hi]);
+  const lo = Math.min(...xs), hi = Math.max(...xs);
+  const span = hi - lo || 1;
+  const X = (v) => L + (v - lo) / span * (W - L - R);
+  let s = `<svg viewBox='0 0 ${W} ${H}' width='100%' role='img'>`;
+  s += `<line x1='${X(0)}' y1='14' x2='${X(0)}' y2='${H - 10}' stroke='#bbb' stroke-width='1'/>`;
+  pts.forEach((p, i) => {
+    const y = 26 + i * 26;
+    s += `<text x='${L - 10}' y='${y + 4}' text-anchor='end' font-size='11' fill='#444'>${escHtml(p.label)}</text>`;
+    s += `<line x1='${X(p.lo)}' y1='${y}' x2='${X(p.hi)}' y2='${y}' stroke='#888' stroke-width='2'/>`;
+    s += `<circle cx='${X(p.coef)}' cy='${y}' r='4' fill='#2563eb'/>`;
+  });
+  return s + "</svg>";
+}
+function renderSnapshot(data) {
+  const out = $("#component-out");
+  if (!out) return;
+  if (!data || data.error) { out.innerHTML = ""; return; }
+  const ex = data.execution || {};
+  const ran = (ex.ran || []).map((c) => {
+    const m = COMPONENT_META.find((x) => x.id === c);
+    return `${c} ${m ? m.name : ""}`;
+  }).join("、");
+  let html = `<div class="meta"><span class="chip ok">组件速览</span><span class="chip">调动：${escHtml(ran)}</span>` +
+    (data.n_obs ? `<span class="chip">${Number(data.n_obs).toLocaleString()} 行</span>` : "") + `</div>`;
+  if ((ex.skipped || []).length) {
+    html += `<details class="adv" style="margin:8px 0"><summary>跳过 ${ex.skipped.length} 个组件（含原因）</summary><ul style="margin:6px 0 0 18px">` +
+      ex.skipped.map((s) => {
+        const m = COMPONENT_META.find((x) => x.id === s.id);
+        return `<li>${escHtml(s.id)} ${m ? escHtml(m.name) : ""}：${escHtml(s.reason)}</li>`;
+      }).join("") + `</ul></details>`;
+  }
+  (data.tables || []).forEach((t) => {
+    html += `<div class="card"><header><b>${escHtml(t.component)} · ${escHtml(t.title)}</b><span class="muted">${escHtml(t.table_id)}</span></header>${snapshotTable(t)}</div>`;
+  });
+  (data.charts || []).forEach((c) => {
+    html += `<div class="card"><header><b>${escHtml(c.component)} · ${escHtml(c.title)}</b></header><div style="padding:10px 14px">${snapshotChartView(c)}</div></div>`;
+  });
+  if ((data.notes || []).length) {
+    html += `<div class="card"><header><b>结果分析</b></header>` +
+      data.notes.map((n) => `<p style="padding:0 14px"><b>${escHtml(n.name)}</b>：${escHtml(n.analysis)}</p>`).join("") + `</div>`;
+  }
+  out.innerHTML = html;
+  out.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+async function submitComponents() {
+  const ids = selectedComponents();
+  const btn = $("#submit-components");
+  const out = $("#component-out");
+  const err = $("#form-err");
+  err.textContent = "";
+  if (!ids.length) { err.textContent = "请先勾选至少一个组件，或点「全部组件」。"; return; }
+  if (!designKind || !designKind()) { err.textContent = "当前设计不支持组件化运行。"; return; }
+  const design = collectDesign();
+  if (!design.outcome) { err.textContent = "请选择因变量"; return; }
+  btn.disabled = true;
+  out.innerHTML = `<div class="quickempty">正在调度 ${ids.length} 个组件…</div>`;
+  try {
+    const body = {
+      text: $("#brief-text").value.trim(), components: ids, design,
+      mode: sourceMode(), dataset_id: ds ? ds.dataset_id : undefined,
+    };
+    const res = await fetch("/api/components/run", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "组件运行失败");
+    renderSnapshot(data);
+  } catch (e) {
+    out.innerHTML = "";
+    err.textContent = "组件运行失败：" + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+if ($("#submit-components")) $("#submit-components").onclick = submitComponents;
+
+$("#brief-parse").onclick = async () => {
+  const text = $("#brief-text").value.trim();
+  const fb = $("#brief-feedback");
+  if (!text) { fb.innerHTML = `<span style="color:#b91c1c">请先写下研究描述</span>`; return; }
+  fb.textContent = "正在识别…";
+  try {
+    const res = await fetch("/api/brief/parse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, source: briefSource() }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "识别失败");
+    applyBrief(data);
+    renderBriefFeedback(data);
+  } catch (e) {
+    fb.innerHTML = `<span style="color:#b91c1c">识别失败：${escHtml(e.message)}</span>`;
+  }
+};
+
+const stripSuffix = (t) => String(t || "").replace(/(对数|水平|比率|指数|总额|增速)$/, "");
+
+function buildStudy() {
+  const d = collectDesign();
+  const keyName = $("#f-keylabel").value.trim() || d.key[0] || "";
+  const outName = $("#f-outlabel").value.trim() || d.outcome || "";
+  return {
+    title: $("#f-title").value.trim(),
+    policy_name: $("#f-policy").value.trim() || "地方产业扶持政策",
+    policy_year: Number($("#f-year").value) || 2014,
+    outcome_label: outName,
+    outcome_short: stripSuffix(outName),
+    mediator_label: "",
+    mediator_short: "",
+    unit_label: $("#f-unit").value,
+    cluster_label: d.cluster || $("#f-unit").value,
+    keywords: [keyName, outName, "固定效应", "聚类稳健标准误"].filter(Boolean).join("；"),
+    data_source: sourceMode(),
+    has_truth: false,
+  };
+}
+
+async function submit() {
+  const mode = sourceMode();
+  const kind = designKind();
+  const design = collectDesign();
+  const study = buildStudy();
+  $("#form-err").textContent = "";
+
+  if (!study.title) { $("#form-err").textContent = "请填写研究题目"; return; }
+
+  if (kind === "panel") {
+    if (!design.outcome) { $("#form-err").textContent = "请选择因变量"; return; }
+    if (!design.key.length) { $("#form-err").textContent = "请至少选择一个核心解释变量"; return; }
+    // 聚类层级不是必填：不选时后端按第一个固定效应推断，没有固定效应就用 HC1。
+    if (design.did.enabled && !design.did.treat) {
+      $("#form-err").textContent = "勾选了双重差分，但没指定处理组指示列（0/1）";
+      return;
+    }
+    if (design.did.enabled && design.did.treat && design.did.treat === design.outcome) {
+      $("#form-err").textContent = "处理组指示列不能同时是因变量";
+      return;
+    }
+    const dPanel = (ds && ds.guess && ds.guess.panel) || {};
+    if (design.did.enabled && sourceMode() === "upload" && dPanel.years) {
+      const py = design.did.policy_year, lo = dPanel.years[0], hi = dPanel.years[1];
+      if (py < lo || py > hi) {
+        $("#form-err").textContent =
+          `政策实施年份 ${py} 不在数据年份 ${lo}—${hi} 内，请填真实的政策年（不要用内置示例默认值）`;
+        return;
+      }
+    }
+    if (!$("#p-mech").checked && $("#p-het").checked === false && $("#p-rob").checked === false && !design.did.enabled) {
+      // 只跑必做分析也允许，只是提醒一下
+      $("#submit-hint").textContent = "只勾了必做分析：会生成描述统计与四列基准回归，论文约 6 页。";
+    }
+  }
+
+  const payload = { mode, study, design };
+  if (mode === "upload") {
+    if (!ds) { $("#form-err").textContent = "请先上传数据文件"; return; }
+    payload.dataset_id = ds.dataset_id;
+    if (kind === "did") {
+      const mapping = collectMapping();
+      if (!mapping.treat && !mapping.did) { $("#form-err").textContent = "DID 需要映射处理指示（treat 或 D）"; return; }
+      payload.mapping = mapping;
+    }
+  }
+
+  $("#submit").disabled = true;
+  el.run.disabled = true;
+  el.log.textContent = "";
+  el.charts.innerHTML = "";
+  el.chartsMeta.innerHTML = "";
+  const tablesHint = $("#tables-hint");
+  if (tablesHint) tablesHint.style.display = "";
+  $("#done-bar").style.display = "none";
+  setStatus("启动中", "run");
+  activateTab("paper");
+  try {
+    const res = await fetch("/api/runs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "创建运行失败");
+    startStream(data.run_id);
+  } catch (e) {
+    setStatus("启动失败", "err");
+    $("#form-err").textContent = e.message || String(e);
+    activateTab("new");
+    $("#submit").disabled = false;
+    el.run.disabled = false;
+  }
+}
+
+$("#submit").onclick = submit;
+el.run.onclick = submit;
+$("#runs-refresh").onclick = loadRuns;
+$("#run-list").addEventListener("click", (e) => {
+  const item = e.target.closest("[data-run]");
+  if (item) openRun(item.dataset.run);
+});
+
+const initial = (location.hash || "").replace("#", "");
+if (["quick", "new", "paper", "tables", "results", "about"].includes(initial)) activateTab(initial);
+
+
+/* ---------------- v3: runs / blueprint / summary ---------------- */
+let currentRunId = null;
+
+async function loadRuns() {
+  const box = $("#run-list");
+  if (!box) return;
+  try {
+    const res = await fetch("/api/runs");
+    const data = await res.json();
+    renderRunList(data.runs || []);
+  } catch (e) {
+    box.innerHTML = `<div class="run-empty">读取运行记录失败：${esc(e.message || e)}</div>`;
+  }
+}
+
+function renderRunList(runs) {
+  const box = $("#run-list");
+  if (!box) return;
+  if (!runs.length) {
+    box.innerHTML = '<div class="run-empty">还没有运行。先做一次快速分析，或生成一篇论文。</div>';
+    return;
+  }
+  box.innerHTML = runs.slice(0, 12).map((r) => {
+    const active = r.run_id === currentRunId ? " active" : "";
+    const pages = r.pages ? `${r.pages} 页` : (r.has_pdf ? "PDF" : "未完成");
+    return `<button class="run-item${active}" type="button" data-run="${esc(r.run_id)}" title="载入 ${esc(r.run_id)}">
+      <span class="ri-top"><b>${esc(r.run_id)}</b><em>${pages}</em></span>
+      <span class="ri-meta">${r.has_pdf ? "PDF 已生成" : "无 PDF"} · 点击载入</span>
+    </button>`;
+  }).join("");
+}
+
+async function openRun(id) {
+  if (!id) return;
+  setStatus("载入运行…", "run");
+  try {
+    const m = await loadManifest(id);
+    currentRunId = id;
+    loadRuns();
+    activateTab("paper");
+    setStatus(m.has_pdf ? `运行 ${id}` : "运行无 PDF", m.has_pdf ? "" : "");
+    logLine(`载入运行 ${id}${m.has_pdf ? "" : "（无 PDF）"}`, "m");
+  } catch (e) {
+    setStatus("载入失败", "err");
+    logLine("载入运行失败：" + (e.message || e), "e");
+  }
+}
+
+function renderPaperSummary(m, runId) {
+  const box = $("#paper-summary");
+  if (!box) return;
+  if (!m || !runId) {
+    box.classList.remove("on");
+    box.innerHTML = "";
+    return;
+  }
+  const pages = (m.summary && m.summary.pages) || "—";
+  const tables = (m.tables || []).length;
+  const figures = (m.figures || []).length;
+  const claims = (m.summary && m.summary.claims_in_tables) || "—";
+  const downloads = m.downloads || [];
+  const link = (kind, label) => {
+    const href = {
+      pdf: `/api/runs/${runId}/paper.pdf?download=1`,
+      docx: `/api/runs/${runId}/paper.docx`,
+      do: `/api/runs/${runId}/analysis.do`,
+      compare: `/api/runs/${runId}/method_compare.pdf?download=1`,
+      tex: `/api/runs/${runId}/main.tex`,
+      csv: `/api/runs/${runId}/panel.csv`,
+    }[kind];
+    if (!href || !downloads.includes(kind)) return "";
+    return `<a class="linkbtn" href="${href}" download>${label}</a>`;
+  };
+  box.classList.add("on");
+  box.innerHTML = `
+    <div class="ps-run"><span>RUN</span><b>${esc(runId)}</b></div>
+    <div class="ps-metrics">
+      <div class="ps-metric"><b>${pages}</b><span>页</span></div>
+      <div class="ps-metric"><b>${tables}</b><span>张表</span></div>
+      <div class="ps-metric"><b>${figures}</b><span>张图</span></div>
+      <div class="ps-metric"><b>${claims}</b><span>个 claim</span></div>
+    </div>
+    <div class="ps-actions">
+      ${link("pdf", "PDF")}${link("docx", "Word")}${link("do", "Stata do")}${link("compare", "推断比较")}
+    </div>`;
+}
+
+function renderDataHealth(meta) {
+  const box = $("#data-health");
+  if (!box) return;
+  if (!meta) { box.style.display = "none"; return; }
+  const cols = meta.columns || [];
+  const panel = (meta.guess || {}).panel || {};
+  const guess = meta.guess || {};
+  const missing = cols.filter((c) => Number(c.missing_pct) > 0)
+    .sort((a, b) => Number(b.missing_pct) - Number(a.missing_pct)).slice(0, 4);
+  const roles = [["y", "y"], ["treat", "treat"], ["id", "id"], ["time", "year"]]
+    .filter(([key]) => guess[key])
+    .map(([key, label]) => `<span class="dh-role">${label}=${esc(guess[key])}</span>`).join("");
+  const pills = [
+    `<span class="dh-pill"><b>${Number(meta.n_rows || 0).toLocaleString()}</b> 行</span>`,
+    `<span class="dh-pill"><b>${Number(meta.n_cols || 0)}</b> 列</span>`,
+    panel.n_units ? `<span class="dh-pill"><b>${panel.n_units}</b> 单位</span>` : "",
+    panel.n_periods ? `<span class="dh-pill"><b>${panel.n_periods}</b> 期</span>` : "",
+    panel.balanced === true ? `<span class="dh-pill">平衡面板</span>` : panel.balanced === false ? `<span class="dh-pill">非平衡面板</span>` : "",
+  ].filter(Boolean).join("");
+  const miss = missing.length
+    ? missing.map((c) => `${esc(c.name)} ${Number(c.missing_pct).toFixed(1)}% <span class="mbar"><i style="width:${Math.min(100, Number(c.missing_pct))}%"></i></span>`).join(" ")
+    : "没有缺失值。";
+  box.innerHTML = `<div class="dh-head"><b>数据体检</b><span>${esc(meta.file || "")} · 角色为自动猜测</span></div>
+    <div class="dh-grid">${pills}</div>
+    <div class="dh-missing">${miss}</div>
+    ${roles ? `<div class="dh-roles">${roles}</div>` : ""}`;
+  box.style.display = "block";
+}
+
+function updateBlueprint() {
+  const box = $("#bp-formula");
+  if (!box) return;
+  let d = null;
+  try { d = collectDesign(); } catch (e) { d = null; }
+  const kind = designKind();
+  const isDid = kind === "did";
+  $("#bp-kind").textContent = isDid ? "双重差分" : "面板回归";
+  if (isDid) {
+    $("#bp-fe").textContent = "treat × post";
+    $("#bp-cluster").textContent = "按单位";
+  } else if (d) {
+    $("#bp-fe").textContent = d.fe.length ? d.fe.join(" + ") : "未选";
+    $("#bp-cluster").textContent = d.cluster || "HC1";
+  }
+  const plans = ["描述统计", "OLS 四列"];
+  if (isDid) plans.unshift("DID 静态 + 事件研究");
+  if (!isDid && d) {
+    if (d.did && d.did.enabled) plans.push("DID");
+    if (d.mediators && d.mediators.length) plans.push(`机制 ×${d.mediators.length}`);
+    if (d.het && d.het.length) plans.push(`异质性 ×${d.het.length}`);
+    if (d.robust && d.robust.length) plans.push(`稳健性 ×${d.robust.length}`);
+  }
+  $("#bp-plan").innerHTML = plans.map((p) => `<span class="bp-chip">${esc(p)}</span>`).join("");
+  const checks = [];
+  const hasTitle = !!($("#f-title") && $("#f-title").value.trim());
+  const hasData = isDid ? !!($("#f-policy") && $("#f-policy").value.trim()) : !!(d && d.outcome && d.key.length);
+  checks.push({ ok: hasTitle, text: "研究题目已填写" });
+  if (isDid) {
+    checks.push({ ok: true, text: "政策年份与处理组已设定" });
+    checks.push({ ok: !!($("#p-did") && $("#p-did").checked), text: "DID 分析已启用" });
+  } else {
+    checks.push({ ok: hasData, text: "因变量与核心解释变量已选" });
+    checks.push({ ok: !!(d && (d.fe.length || d.cluster)), text: "固定效应或聚类层级已设" });
+    checks.push({ ok: !!(d && ((d.robust && d.robust.length) || (d.het && d.het.length) || (d.mediators && d.mediators.length))), text: "至少勾选一项机制/异质性/稳健性" });
+  }
+  checks.push({ ok: sourceMode() === "synthetic" || !!ds, text: "数据源已就绪" });
+  $("#bp-checks").innerHTML = checks.map((c) => `<li class="${c.ok ? "ok" : "warn"}"><span class="ck">${c.ok ? "✓" : "○"}</span><span>${esc(c.text)}</span></li>`).join("");
+  let pages = 6;
+  if (isDid) pages = 11;
+  else if (d) {
+    if (d.did && d.did.enabled) pages += 3;
+    if (d.mediators && d.mediators.length) pages += 2;
+    if (d.het && d.het.length) pages += 1;
+    if (d.robust && d.robust.length) pages += 2;
+  }
+  $("#bp-pages").textContent = `约 ${pages}–${pages + 4} 页`;
+  const formula = $("#formula");
+  box.innerHTML = formula && formula.innerHTML.trim() ? formula.innerHTML : "先选择数据与变量。";
+  $("#bp-data").textContent = sourceMode() === "upload"
+    ? (ds ? `数据：${ds.file || "已上传"} · ${Number(ds.n_rows || 0).toLocaleString()} 行` : "数据：尚未上传")
+    : "数据：内置示例 · 用户面板";
+}
+
+/* hook into existing updates */
+const _renderDataset = renderDataset;
+renderDataset = function(meta, name) {
+  _renderDataset(meta, name);
+  renderDataHealth(meta);
+};
+const _loadManifest = loadManifest;
+loadManifest = async function(runId) {
+  const m = await _loadManifest(runId);
+  currentRunId = runId;
+  renderPaperSummary(m, runId);
+  loadRuns();
+  return m;
+};
+const _updateFormula = updateFormula;
+updateFormula = function() {
+  _updateFormula();
+  updateBlueprint();
+};
+
+(async function boot() {
+  setupQuickVoice();
+  loadQuickSources();
+  loadRuns();
+  try {
+    const r = await fetch("/api/demo");
+    demo = await r.json();
+    refreshColumns(true);
+    updateFormula();
+  } catch (e) { /* 示例不可用不影响上传 */ }
+  try {
+    const res = await fetch("/api/runs");
+    const { runs } = await res.json();
+    if (runs && runs.length) {
+      // 最新那次可能没编译出 PDF（中断/产物被清理）。这时若还死盯着它，
+      // 用户一进来就是空白页——退回最近一次**有 PDF** 的运行更符合"打开就能看"的预期。
+      const latest = runs.find((r) => r.has_pdf) || runs[0];
+      const m = await loadManifest(latest.run_id);
+      const res2 = await fetch(`/api/runs/${latest.run_id}/events?after=0`);
+      const text = await res2.text();
+      const lines = text.split("\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6)));
+      const kept = lines.filter((d) => d.kind === "log").slice(-80);
+      logLine(`载入已有运行 ${latest.run_id}（${latest.pages || "?"} 页，${kept.length} 行日志）`, "m");
+      kept.forEach((d) => logLine(d.text));
+      if (!m.has_pdf) setStatus("上次运行未完成", "");
+    } else {
+      logLine("尚未运行。点右上角「生成论文」开始。", "m");
+    }
+  } catch (e) {
+    logLine("无法连接后端：" + e, "e");
+  }
+})();
+</script>
+</body>
+</html>

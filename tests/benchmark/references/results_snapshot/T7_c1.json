@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0",
+  "table_id": "T7_c1",
+  "spec_id": "c1",
+  "created_at": "2026-12-07T09:42:24+00:00",
+  "source": "sdk",
+  "estimator": "pyfixest",
+  "n": 25000,
+  "n_clusters": 2500,
+  "r2_within": 0.008203533546718544,
+  "terms": {
+    "key": {
+      "coef": 0.1509821988,
+      "se": 0.0113581303,
+      "t": 13.292874,
+      "p": 0.0,
+      "ci_lo": 0.1287098853,
+      "ci_hi": 0.1732545124,
+      "matched": [
+        "_did"
+      ],
+      "status": "ok"
+    }
+  },
+  "all_coefficients": {
+    "_did": {
+      "coef": 0.1509821988,
+      "se": 0.0113581303,
+      "t": 13.292874,
+      "p": 0.0,
+      "ci_lo": 0.1287098853,
+      "ci_hi": 0.1732545124
+    }
+  },
+  "fingerprint": {
+    "env": {
+      "pandas": "3.1.2",
+      "numpy": "2.5.5",
+      "statsmodels": "0.15.0",
+      "pyfixest": "0.21.0",
+      "python": "3.13.14"
+    },
+    "formula": "y ~ _did | fe1 + fe2 + fe3",
+    "vcov": "fe1",
+    "fe": [
+      "fe1",
+      "fe2",
+      "fe3"
+    ],
+    "weights": null,
+    "dropped_vars": [],
+    "data_hash": "9c9f4f44648d8d6d",
+    "sample_hash": null
+  },
+  "extra": {
+    "formula": "y ~ _did | fe1 + fe2 + fe3",
+    "vcov": "fe1",
+    "fe": [
+      "fe1",
+      "fe2",
+      "fe3"
+    ],
+    "weights": null,
+    "dropped_vars": [],
+    "data_hash": "9c9f4f44648d8d6d",
+    "outcome": "创新质量",
+    "outcome_col": "y",
+    "r2": 0.7630816372266309,
+    "role": "did",
+    "policy_year": 2013,
+    "treat": "试点企业"
+  },
+  "content_sha256": "47552942b2ba2163f5e59a4a3f2825c41f14c111916fe0f815205cd4e3c3bc61"
+}

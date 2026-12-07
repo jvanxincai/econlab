@@ -1,0 +1,523 @@
+{
+  "schema_version": "2.0",
+  "protocol_id": "cn_policy_panel",
+  "frozen_at": "2026-11-07T00:00:00Z",
+  "title": "地方产业政策与居民收入：基于地级市面板的双重差分估计",
+  "research_question": "2014 年地方产业扶持政策是否提高了受影响地区居民的收入水平？效应如何随政策实施年限累积，通过何种渠道起作用，又在哪些群体中更强？",
+  "identification_claim": "处理状态在个体（城市—家庭）层面稳定，政策冲击在 2014 年全国统一实施，因此不存在交错采纳带来的负权重问题；在控制个体与年份固定效应后，处理组与对照组的结果变量在政策前满足平行趋势。",
+  "design": {
+    "method": "did_twfe",
+    "shock_year": 2014,
+    "treatment": "D",
+    "outcome": "y",
+    "mediator": "m",
+    "controls": [
+      "x_age",
+      "x_edu",
+      "x_hhsize",
+      "x_migrant"
+    ],
+    "fe": {
+      "unit": "id",
+      "time": "year",
+      "extra": [
+        "region#year"
+      ]
+    },
+    "cluster": {
+      "var": "id",
+      "type": "CRV1",
+      "alternatives": [
+        "city",
+        "id+year"
+      ]
+    },
+    "weights": "w",
+    "sample_filters": [],
+    "event_window": {
+      "pre": 6,
+      "post": 5,
+      "base": -1
+    }
+  },
+  "terms": [
+    {
+      "term_id": "did",
+      "label_zh": "政策效应（处理×后）",
+      "severity": "hard",
+      "match": {
+        "exact": "D"
+      },
+      "expect": {
+        "direction": "positive"
+      }
+    },
+    {
+      "term_id": "x_age",
+      "label_zh": "年龄",
+      "severity": "soft",
+      "match": {
+        "exact": "x_age"
+      }
+    },
+    {
+      "term_id": "x_edu",
+      "label_zh": "受教育年限",
+      "severity": "soft",
+      "match": {
+        "exact": "x_edu"
+      }
+    },
+    {
+      "term_id": "x_hhsize",
+      "label_zh": "家庭规模",
+      "severity": "soft",
+      "match": {
+        "exact": "x_hhsize"
+      }
+    },
+    {
+      "term_id": "x_migrant",
+      "label_zh": "外出务工",
+      "severity": "soft",
+      "match": {
+        "exact": "x_migrant"
+      }
+    },
+    {
+      "term_id": "m",
+      "label_zh": "劳动供给指数",
+      "severity": "soft",
+      "match": {
+        "exact": "m"
+      }
+    },
+    {
+      "term_id": "event",
+      "label_zh": "事件时间系数",
+      "severity": "soft",
+      "match": {
+        "regex": "^ES_",
+        "expand": true
+      }
+    }
+  ],
+  "tables_expected": [
+    {
+      "table_id": "T1",
+      "type": "descriptive",
+      "caption_zh": "描述性统计",
+      "depends_on": [],
+      "columns": [
+        "变量",
+        "全样本均值",
+        "标准差",
+        "处理组",
+        "对照组",
+        "差值",
+        "t 值"
+      ],
+      "notes": "差值为处理组均值减对照组均值；t 值为两样本均值相等检验的统计量，标准误按个体聚类。"
+    },
+    {
+      "table_id": "T2",
+      "type": "regression",
+      "caption_zh": "混合 OLS 估计：不加固定效应时的偏误",
+      "primary_term_id": "did",
+      "depends_on": [],
+      "columns": [
+        {
+          "col_id": "c1",
+          "label": "(1) 仅处理变量",
+          "spec": {
+            "fe": "none",
+            "vcov": "HC1"
+          }
+        },
+        {
+          "col_id": "c2",
+          "label": "(2) 加个体特征",
+          "spec": {
+            "fe": "none",
+            "vcov": "HC1",
+            "controls": true
+          }
+        },
+        {
+          "col_id": "c3",
+          "label": "(3) 加年份效应",
+          "spec": {
+            "fe": "year",
+            "vcov": "HC1",
+            "controls": true
+          }
+        },
+        {
+          "col_id": "c4",
+          "label": "(4) 加年份与地区",
+          "spec": {
+            "fe": "year+region",
+            "vcov": "HC1",
+            "controls": true
+          }
+        }
+      ],
+      "notes": "四列均不含个体固定效应，用于说明忽略不随时间变化的个体异质性会带来多大的向上偏误。",
+      "report_terms": [
+        "did",
+        "x_age",
+        "x_edu",
+        "x_hhsize",
+        "x_migrant"
+      ],
+      "show_r2": false
+    },
+    {
+      "table_id": "T3",
+      "type": "regression",
+      "caption_zh": "基准回归：双向固定效应估计",
+      "primary_term_id": "did",
+      "depends_on": [],
+      "columns": [
+        {
+          "col_id": "c1",
+          "label": "(1) 双向 FE",
+          "spec": {
+            "fe": "two_way",
+            "vcov": "CRV1(id)"
+          }
+        },
+        {
+          "col_id": "c2",
+          "label": "(2) 加个体特征",
+          "spec": {
+            "fe": "two_way",
+            "vcov": "CRV1(id)",
+            "controls": true
+          }
+        },
+        {
+          "col_id": "c3",
+          "label": "(3) 加地区×年份",
+          "spec": {
+            "fe": "two_way+region#year",
+            "vcov": "CRV1(id)",
+            "controls": true
+          }
+        },
+        {
+          "col_id": "c4",
+          "label": "(4) 人口加权",
+          "spec": {
+            "fe": "two_way",
+            "vcov": "CRV1(id)",
+            "controls": true,
+            "weights": "w"
+          }
+        }
+      ],
+      "notes": "所有列均控制个体与年份固定效应，标准误在个体层面聚类。",
+      "report_terms": [
+        "did",
+        "x_age",
+        "x_hhsize",
+        "x_migrant"
+      ]
+    },
+    {
+      "table_id": "T4",
+      "type": "event_study",
+      "caption_zh": "事件研究：政策效应的动态路径",
+      "primary_term_id": "event",
+      "depends_on": [
+        "T3"
+      ],
+      "columns": [
+        {
+          "col_id": "c1",
+          "label": "(1) 无控制变量",
+          "spec": {
+            "fe": "two_way",
+            "vcov": "CRV1(id)"
+          }
+        },
+        {
+          "col_id": "c2",
+          "label": "(2) 加个体特征",
+          "spec": {
+            "fe": "two_way",
+            "vcov": "CRV1(id)",
+            "controls": true
+          }
+        }
+      ],
+      "notes": "以政策实施前一年（k=-1）为基期，仅有处理组在对应年份取 1，对照组全期为 0。"
+    },
+    {
+      "table_id": "T5",
+      "type": "regression",
+      "caption_zh": "机制检验：劳动供给渠道",
+      "primary_term_id": "did",
+      "depends_on": [
+        "T3"
+      ],
+      "columns": [
+        {
+          "col_id": "c1",
+          "label": "(1) 总收入",
+          "spec": {
+            "dep_var": "y",
+            "fe": "two_way",
+            "vcov": "CRV1(id)",
+            "controls": true
+          }
+        },
+        {
+          "col_id": "c2",
+          "label": "(2) 劳动供给",
+          "spec": {
+            "dep_var": "m",
+            "fe": "two_way",
+            "vcov": "CRV1(id)",
+            "controls": true
+          }
+        },
+        {
+          "col_id": "c3",
+          "label": "(3) 控制中介",
+          "spec": {
+            "dep_var": "y",
+            "fe": "two_way",
+            "vcov": "CRV1(id)",
+            "controls": true,
+            "add": [
+              "m"
+            ]
+          }
+        }
+      ],
+      "notes": "第 (2) 列的被解释变量为劳动供给指数，第 (3) 列在第 (1) 列基础上加入该指数。",
+      "report_terms": [
+        "did",
+        "m"
+      ]
+    },
+    {
+      "table_id": "T6",
+      "type": "regression",
+      "caption_zh": "异质性分析：分样本估计",
+      "primary_term_id": "did",
+      "depends_on": [
+        "T3"
+      ],
+      "columns": [
+        {
+          "col_id": "c1",
+          "label": "城镇",
+          "spec": {
+            "sample": "urban == 1"
+          }
+        },
+        {
+          "col_id": "c2",
+          "label": "农村",
+          "spec": {
+            "sample": "urban == 0"
+          }
+        },
+        {
+          "col_id": "c3",
+          "label": "高教育",
+          "spec": {
+            "sample": "edu_high == 1"
+          }
+        },
+        {
+          "col_id": "c4",
+          "label": "低教育",
+          "spec": {
+            "sample": "edu_high == 0"
+          }
+        },
+        {
+          "col_id": "c5",
+          "label": "东部",
+          "spec": {
+            "sample": "east == 1"
+          }
+        },
+        {
+          "col_id": "c6",
+          "label": "中西部",
+          "spec": {
+            "sample": "east == 0"
+          }
+        }
+      ],
+      "notes": "各列均为独立子样本，控制变量、固定效应与聚类方式与基准回归一致。",
+      "report_terms": [
+        "did"
+      ]
+    },
+    {
+      "table_id": "T7",
+      "type": "regression",
+      "caption_zh": "稳健性检验",
+      "primary_term_id": "did",
+      "depends_on": [
+        "T3"
+      ],
+      "columns": [
+        {
+          "col_id": "c1",
+          "label": "(1) 基准",
+          "spec": {
+            "fe": "two_way",
+            "vcov": "CRV1(id)",
+            "controls": true
+          }
+        },
+        {
+          "col_id": "c2",
+          "label": "(2) 城市聚类",
+          "spec": {
+            "fe": "two_way",
+            "vcov": "CRV1(city)",
+            "controls": true
+          }
+        },
+        {
+          "col_id": "c3",
+          "label": "(3) 双向聚类",
+          "spec": {
+            "fe": "two_way",
+            "vcov": "CRV1(id)+CRV1(year)",
+            "controls": true
+          }
+        },
+        {
+          "col_id": "c4",
+          "label": "(4) 缩尾 1%",
+          "spec": {
+            "fe": "two_way",
+            "vcov": "CRV1(id)",
+            "controls": true,
+            "winsor": 0.01
+          }
+        },
+        {
+          "col_id": "c5",
+          "label": "(5) 地区线性趋势",
+          "spec": {
+            "fe": "two_way+city#trend",
+            "vcov": "CRV1(id)",
+            "controls": true
+          }
+        },
+        {
+          "col_id": "c6",
+          "label": "(6) 人口加权",
+          "spec": {
+            "fe": "two_way",
+            "vcov": "CRV1(id)",
+            "controls": true,
+            "weights": "w"
+          }
+        }
+      ],
+      "notes": "第 (4) 列对结果变量与中介变量在 1% 与 99% 分位缩尾；置换检验结果见正文与图 2。",
+      "report_terms": [
+        "did"
+      ]
+    }
+  ],
+  "figures_expected": [
+    {
+      "figure_id": "F1",
+      "caption_zh": "事件研究：政策效应的动态路径",
+      "depends_on": [
+        "T4"
+      ]
+    },
+    {
+      "figure_id": "F2",
+      "caption_zh": "置换检验：随机分配处理组得到的系数分布",
+      "depends_on": [
+        "T7"
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "id": "H1",
+      "statement": "政策提高了受影响地区居民收入",
+      "expected_sign": "positive",
+      "tested_by": "T3"
+    },
+    {
+      "id": "H2",
+      "statement": "效应随政策实施年限累积增强",
+      "expected_sign": "positive",
+      "tested_by": "T4"
+    },
+    {
+      "id": "H3",
+      "statement": "效应部分通过劳动供给渠道实现",
+      "expected_sign": "positive",
+      "tested_by": "T5"
+    },
+    {
+      "id": "H4",
+      "statement": "效应在城镇与高教育群体中更强",
+      "expected_sign": "positive",
+      "tested_by": "T6"
+    }
+  ],
+  "robustness_checks": [
+    {
+      "id": "R1",
+      "kind": "cluster_level",
+      "detail": "聚类到城市"
+    },
+    {
+      "id": "R2",
+      "kind": "two_way_cluster",
+      "detail": "个体与年份双向聚类"
+    },
+    {
+      "id": "R3",
+      "kind": "winsorize",
+      "detail": "结果变量 1%/99% 缩尾"
+    },
+    {
+      "id": "R4",
+      "kind": "pre_trend_control",
+      "detail": "城市线性趋势"
+    },
+    {
+      "id": "R5",
+      "kind": "weighting",
+      "detail": "人口加权"
+    },
+    {
+      "id": "R6",
+      "kind": "permutation",
+      "detail": "500 次随机分配处理组，经验 p 值"
+    }
+  ],
+  "abandon_conditions": [
+    "事件研究前定系数联合检验 p < 0.05，且方向系统偏离 0",
+    "基准系数在全部 6 项稳健性检验中至少 5 项不显著"
+  ],
+  "gates": {
+    "G_structure": "每张表的列数与协议一致，每个单元格有 result 与 claim_id",
+    "G_sign": "只记录不阻断：符号与预期不一致写入 claims.flags",
+    "G_repro": "两次运行 content_sha256 一致"
+  },
+  "budget": {
+    "max_repair_rounds": 3,
+    "max_llm_calls_per_table": 10,
+    "max_wall_s_per_table": 600,
+    "max_cost_cny": 20
+  }
+}

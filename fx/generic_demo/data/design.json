@@ -1,0 +1,88 @@
+{
+  "kind": "panel",
+  "outcome": "创新质量",
+  "outcome_label": "",
+  "key": [
+    "合作研发"
+  ],
+  "key_labels": {},
+  "controls": [
+    "企业规模",
+    "企业年龄",
+    "研发强度"
+  ],
+  "fe": [
+    "企业编号",
+    "年份",
+    "技术领域"
+  ],
+  "cluster": "企业编号",
+  "weight": null,
+  "year_min": null,
+  "year_max": null,
+  "mediators": [
+    "研发人员占比"
+  ],
+  "het": [
+    {
+      "var": "国有企业",
+      "mode": "binary",
+      "labels": [
+        "国有",
+        "非国有"
+      ]
+    },
+    {
+      "var": "东部地区",
+      "mode": "binary",
+      "labels": [
+        "东部",
+        "中西部"
+      ]
+    },
+    {
+      "var": "企业年龄",
+      "mode": "median",
+      "labels": [
+        "成熟企业",
+        "年轻企业"
+      ]
+    }
+  ],
+  "groups": [],
+  "robust": [
+    {
+      "kind": "winsor"
+    },
+    {
+      "kind": "alt",
+      "var": "被引次数对数"
+    },
+    {
+      "kind": "replace_key",
+      "var": "合作广度"
+    },
+    {
+      "kind": "lag",
+      "order": 1
+    },
+    {
+      "kind": "subsample_year",
+      "year_min": 2010,
+      "year_max": 2016
+    },
+    {
+      "kind": "iv",
+      "var": "同行合作均值"
+    }
+  ],
+  "alt_outcome": "被引次数对数",
+  "did": {
+    "enabled": true,
+    "treat": "试点企业",
+    "policy_year": 2013,
+    "event_window": 3,
+    "placebo": 40
+  },
+  "policy_year": 2014
+}

@@ -1,0 +1,44 @@
+\documentclass[11pt,a4paper]{ctexart}
+
+\usepackage[margin=2.6cm]{geometry}
+\usepackage{booktabs}
+\usepackage{threeparttable}
+\usepackage{float}
+\usepackage{siunitx}
+% siunitx v3 默认对小数部分也分组；阈值设 4 会把 -0.3874 排成 -0.387,4。
+% 设 5 相当于 v2 的行为：只有 5 位以上才分组，200000 仍显示为 200,000。
+\sisetup{group-separator={,},group-minimum-digits=5,detect-weight=true}
+\usepackage{graphicx}
+\usepackage{adjustbox}
+\usepackage{makecell}
+\usepackage{amsmath,amssymb}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue}
+\usepackage{xcolor}
+
+\linespread{1.18}
+\setlength{\parskip}{0.35em}
+
+\title{\bfseries __TITLE__}
+\author{econlab \\ \small 自动生成的实证研究论文 \\ \small __TAGLINE__}
+\date{\today}
+
+\begin{document}
+\pagestyle{plain}
+
+\maketitle
+
+\begin{abstract}
+\noindent __ABSTRACT__
+
+\vspace{0.6em}
+\noindent\textbf{关键词：}__KEYWORDS__
+\end{abstract}
+
+\vspace{1em}
+
+__BODY__
+
+\end{document}

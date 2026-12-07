@@ -1,0 +1,35 @@
+# Python 环境与缓存
+.venv/
+.venv-analysis/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 运行产物：每次跑都会重算，且可能很大
+runs/
+results/
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.out
+*.synctex.gz
+
+# 评测运行产物（报告正文 docs/eval-report.md 入库，明细不入库）
+tests/benchmark/reports/
+
+# 本地语音模型（100MB+，用 scripts/setup_asr.py 重建）
+models/
+
+# 用户上传的真实数据与本地面板（可能含敏感数据；fx/ 下的测试基准数据保留）
+data/uploads/
+data/*.csv
+
+# 参考论文全文提取（版权原因，仅作写作参考，不是项目产物）
+docs/pdf_reading/
+
+# 编辑器与系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

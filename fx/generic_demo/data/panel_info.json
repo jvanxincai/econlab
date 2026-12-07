@@ -1,0 +1,248 @@
+{
+  "kind": "panel",
+  "resolved": {
+    "outcome": "y",
+    "key": [
+      "k1"
+    ],
+    "controls": [
+      "x1",
+      "x2",
+      "x3"
+    ],
+    "fe": [
+      "fe1",
+      "fe2",
+      "fe3"
+    ],
+    "groups": [
+      "g1",
+      "g2",
+      "x2"
+    ],
+    "mediators": [
+      "m1"
+    ],
+    "aux": [],
+    "cluster": "fe1",
+    "weight": null,
+    "alt_outcome": "y2",
+    "time": "fe2",
+    "unit": "fe1"
+  },
+  "labels": {
+    "y": "创新质量",
+    "k1": "合作研发",
+    "x1": "企业规模",
+    "x2": "企业年龄",
+    "x3": "研发强度",
+    "fe1": "企业编号",
+    "fe2": "年份",
+    "fe3": "技术领域",
+    "g1": "国有企业",
+    "g2": "东部地区",
+    "m1": "研发人员占比",
+    "y2": "被引次数对数",
+    "z1": "合作广度",
+    "z2": "同行合作均值",
+    "z3": "试点企业"
+  },
+  "roles": {
+    "y": "outcome",
+    "k1": "key",
+    "x1": "control",
+    "x2": "control",
+    "x3": "control",
+    "fe1": "fe",
+    "fe2": "fe",
+    "fe3": "fe",
+    "g1": "group",
+    "g2": "group",
+    "m1": "mediator",
+    "y2": "alt_outcome",
+    "z1": "aux",
+    "z2": "aux",
+    "z3": "aux"
+  },
+  "binary": {
+    "y": false,
+    "k1": true,
+    "x1": false,
+    "x2": false,
+    "x3": false,
+    "fe1": false,
+    "fe2": false,
+    "fe3": false,
+    "g1": true,
+    "g2": true,
+    "m1": false,
+    "y2": false,
+    "z1": false,
+    "z2": false,
+    "z3": true
+  },
+  "ranges": {
+    "y": {
+      "min": -2.536,
+      "max": 3.9254,
+      "n": 17076
+    },
+    "k1": {
+      "min": 0.0,
+      "max": 1.0,
+      "n": 2
+    },
+    "x1": {
+      "min": 1.1368,
+      "max": 9.5131,
+      "n": 18988
+    },
+    "x2": {
+      "min": 11.0,
+      "max": 27.0,
+      "n": 17
+    },
+    "x3": {
+      "min": 0.0,
+      "max": 5.9698,
+      "n": 13637
+    },
+    "fe1": {
+      "min": 1.0,
+      "max": 2500.0,
+      "n": 2500
+    },
+    "fe2": {
+      "min": 2008.0,
+      "max": 2017.0,
+      "n": 10
+    },
+    "fe3": {
+      "min": 1.0,
+      "max": 20.0,
+      "n": 20
+    },
+    "g1": {
+      "min": 0.0,
+      "max": 1.0,
+      "n": 2
+    },
+    "g2": {
+      "min": 0.0,
+      "max": 1.0,
+      "n": 2
+    },
+    "m1": {
+      "min": 0.0275,
+      "max": 0.9074,
+      "n": 6558
+    },
+    "y2": {
+      "min": -2.6328,
+      "max": 3.3523,
+      "n": 16366
+    },
+    "z1": {
+      "min": 0.0,
+      "max": 11.0,
+      "n": 12
+    },
+    "z2": {
+      "min": 0.0791,
+      "max": 0.72,
+      "n": 299
+    },
+    "z3": {
+      "min": 0.0,
+      "max": 1.0,
+      "n": 2
+    }
+  },
+  "category_values": {},
+  "n_obs": 25000,
+  "n_dropped": 0,
+  "n_rows_raw": 25000,
+  "n_units": 2500,
+  "n_years": 10,
+  "year_min": 2008,
+  "year_max": 2017,
+  "balanced": true,
+  "columns": [
+    {
+      "name": "y",
+      "label": "创新质量",
+      "role": "outcome"
+    },
+    {
+      "name": "k1",
+      "label": "合作研发",
+      "role": "key"
+    },
+    {
+      "name": "x1",
+      "label": "企业规模",
+      "role": "control"
+    },
+    {
+      "name": "x2",
+      "label": "企业年龄",
+      "role": "control"
+    },
+    {
+      "name": "x3",
+      "label": "研发强度",
+      "role": "control"
+    },
+    {
+      "name": "fe1",
+      "label": "企业编号",
+      "role": "fe"
+    },
+    {
+      "name": "fe2",
+      "label": "年份",
+      "role": "fe"
+    },
+    {
+      "name": "fe3",
+      "label": "技术领域",
+      "role": "fe"
+    },
+    {
+      "name": "g1",
+      "label": "国有企业",
+      "role": "group"
+    },
+    {
+      "name": "g2",
+      "label": "东部地区",
+      "role": "group"
+    },
+    {
+      "name": "m1",
+      "label": "研发人员占比",
+      "role": "mediator"
+    },
+    {
+      "name": "y2",
+      "label": "被引次数对数",
+      "role": "alt_outcome"
+    },
+    {
+      "name": "z1",
+      "label": "合作广度",
+      "role": "aux"
+    },
+    {
+      "name": "z2",
+      "label": "同行合作均值",
+      "role": "aux"
+    },
+    {
+      "name": "z3",
+      "label": "试点企业",
+      "role": "aux"
+    }
+  ],
+  "notes": []
+}
