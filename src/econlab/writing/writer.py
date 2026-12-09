@@ -22,42 +22,59 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
+from .anti_ai import AI_TELL_PATTERNS, audit as audit_ai, format_findings
 from .contracts import BANNED_PHRASES, CLAIM_STRENGTH, SourcePolicy, max_allowed_strength
 
-# 全局行文规范（提炼自用户提供的标准参考论文：He, Li & Xu, Corporate Liquidity
-# and Debt Buybacks）——所有章节共用：
+# 全局行文规范。A/B 来自用户提供的参考论文；C/D 来自移植的
+# academic-humanizer（Layer 4 claim-evidence）与 econ-writing-skill
+# （triangular style / anti-AI patterns / revision checklist）：
 # A. 系数三步解读法：①报告系数与显著性 → ②换算成现实单位（标准差/百分点）→
-#    ③与无条件均值或样本基准比较，给出相对量级（「约为样本均值的 x%」）；
+#    ③与无条件均值或样本基准比较，给出相对量级；
 # B. 设定决策必须给数据理由，禁止套话（「出于惯例」「通常做法」都不许）；
-# C. 每节末尾闭环：一句话说明本节证据接回了引言里的哪个判断、与前后节如何衔接；
-# D. 不用空泛形容词，凡说「较大/较小/稳健」，必须带分母基准或检验数字。
+# C. 先结论后依据：段落第一句就说发现了什么，不写「重要经验问题/不仅有助于」式开场；
+# D. 不写机械闭环句，不再逐节复述「回应了引言」「下文将转入」；只在证据真的改变
+#    前文判断时才回扣一次；
+# E. 断言动词不得越过证据：没有数字/表/图/显著性锚点，就写「与……相关」，
+#    不写「影响/表明/证明/重要因素」。
 STYLE_RULES = (
     "行文规范（严格遵守）："
     "A. 系数解读三步走——先报系数与显著性，再换算成现实单位，最后与样本基准"
     "（均值或无条件频率）比较给出相对量级，如「每变动一个标准差约变动 0.142 个标准差，"
     "约为其样本标准差的 14%」；"
     "B. 每个设定决策（控制变量、聚类层级、样本取舍）给出数据层面的理由，不许写「通常」「惯例」；"
-    "C. 每节最后一句是闭环句：本节证据回应了引言提出的哪个问题、与后一节如何衔接；"
-    "D. 「较大」「稳健」这类判断必须附带数字依据，不许空泛。"
+    "C. 先说发现再说依据：段落首句直接给结论或量级，禁止「重要经验问题」「不仅有助于」"
+    "「为……提供直接依据」这类开场铺垫；"
+    "D. 不写机械闭环句。不要每节都以「回应了引言」「下文将转入」「本节证据表明」收尾；"
+    "只有在证据确实修正了前文判断时才回扣一次，且必须带上具体数字；"
+    "E. 动词强度匹配证据：同句没有系数/标准误/表号/图号/p 值时，写「与……相关」，"
+    "不要写「影响」「表明」「证明」「重要因素」；"
+    "F. 句长要有变化，穿插短句，不要每段都是「首先、其次、第三、最后」的整齐清单。"
+)
+
+_AI_TELLS_TEXT = "\n".join(
+    f"- {group}：{'、'.join(phrases)}" for group, phrases in AI_TELL_PATTERNS.items()
 )
 
 # 章节规范名 -> 写作指令（按标准实证论文的修辞结构组织）
 SECTION_INSTRUCTIONS: dict[str, str] = {
     "摘要": (
-        "按「研究问题→数据与方法→主要发现→结论与边界」四层改写，控制在 400 字内；"
-        "发现用（1）（2）（3）分点；每一条发现都必须与初稿的断言强度完全一致——"
-        "初稿说统计上不稳健的，不得写成显著差异。"
+        "首句直接给最重要的发现与量级，不要以「……是核心经验问题」开头；"
+        "按「发现→数据与方法→其余发现→边界」组织，删掉独立的「综上所述」总结段；"
+        "不要写组间谁高谁低，只写「存在方向性差异」；"
+        "每一条发现都必须与初稿的断言强度完全一致——初稿说统计上不稳健的，不得写成显著差异。"
     ),
     "引言": (
-        "按「现实问题与重要性→识别困难→本文做法→主要发现→边际贡献→结构安排」展开；"
-        "发现预告必须与初稿的断言强度一致（初稿未断言显著的组间差异不得写成显著）；"
-        "主要发现要带量级（相对基准的比例）；"
-        "贡献只写知识发现，禁止写「可复现」「数据哈希」「数字可反查」等工程特性。"
+        "第一段就从初稿里挑一个具体数字或识别事实开篇（如系数从 0.773 收缩到 0.252），"
+        "不要写「重要经验问题」「准确识别……不仅有助于」；"
+        "随后写识别困难、本文做法、主要发现（带量级）、贡献、结构；"
+        "贡献直接写发现了什么，不要出现「边际贡献主要体现在以下三方面」这类自我表扬标题句；"
+        "禁止写「可复现」「数据哈希」「数字可反查」等工程特性。"
     ),
     "文献述评": (
-        "按主题而非作者组织，必须形成「既有研究进展→尚未解决的问题（缺口）→本文如何切入」的缺口链；"
-        "禁止「作者A发现…作者B发现…」的报菜名写法；不新增文献，保留原有引用；"
-        "禁止「本文不追求…」「由作者另行补充」这类辩解式表述，结尾直接落在本文的切入点上。"
+        "按「别人做了什么→还差什么→本文用哪个设定补上」的缺口链写，"
+        "每篇文献都要说清它留下了什么未解问题，不要报菜名；不新增文献，保留原有引用；"
+        "禁止「本文的研究设计致力于」「完全透明、可复核」「确保每一步均可被独立复核」"
+        "这类工程自夸，也不要用「综上」收尾；结尾直接落在本文具体做了哪个设定上。"
     ),
     "数据与变量": (
         "客观陈述样本来源、观测数、变量定义与分布；描述统计不是数字罗列——每个统计量"
@@ -71,10 +88,10 @@ SECTION_INSTRUCTIONS: dict[str, str] = {
         "若未做外生识别，不得把系数解释为因果效应。"
     ),
     "基准结果": (
-        "按标准实证论文的结果段写法：先一句说明这张表回答什么问题；再按列递进——"
-        "每一列加入了什么、系数为何变化、变化意味着哪一类混杂被剥离"
+        "第一句直接给主设定系数与经济量级，不要写「旨在剥离……以更准确地评估」这类铺垫；"
+        "随后按列递进：每列加入了什么、系数从多少变到多少、这一变化剥离了哪一类混杂"
         "（初稿里「收缩到 43%」「又收缩 24%」这类相对量级表述必须保留并解释其含义）；"
-        "然后报告主设定的经济含义：按三步法给出标准差解读与相对量级；末句闭环到下一节。"
+        "再按三步法给标准差解读与相对量级；不要用「本节结果表明」「下文将」收尾。"
         "禁止逐列报菜名，禁止不加解释的「依然稳健」。"
     ),
     "机制检验": (
@@ -92,8 +109,8 @@ SECTION_INSTRUCTIONS: dict[str, str] = {
     "稳健性检验": (
         "逐项说明每个检验「改变了什么→结果如何→为何这样解读」，解读要带相对量级；"
         "系数方向反转或不再显著的检验必须如实强调并给出可能的解释，"
-        "严禁用「均未改变结论」一笔带过；末段归纳哪些方向敏感、哪些方向稳健，"
-        "并闭环说明这对基准结论的可信度意味着什么。"
+        "严禁用「均未改变结论」一笔带过；不要用「首先/其次/第三/最后」串联全段；"
+        "末段只归纳哪些方向敏感、哪些方向稳健，不要写「为全文核心论点提供更坚实的基础」。"
     ),
     "双重差分": (
         "按「识别逻辑（从控制到比较）→设定与方程→静态结果与基准的对照→平行趋势与动态效应→"
@@ -103,10 +120,12 @@ SECTION_INSTRUCTIONS: dict[str, str] = {
         "末句闭环：外生冲击证据与基准结果拼合后，核心判断成立到什么程度。"
     ),
     "结论与政策含义": (
-        "按「主要发现→研究边界→含义」三段改写；每一条发现都必须与正文各节的断言一致——"
-        "正文承认不稳健的组间差异，结论不得写「显著差异」；稳健性检验有方向反转的，"
-        "不得写「均未改变结论」；发现要带相对量级。合成数据时只写方法含义，不写真实政策建议；"
-        "保留原有的局限说明。"
+        "按「主要发现→边界→含义」写，控制在一页以内；"
+        "每一条发现都必须与正文各节的断言一致，发现要带相对量级；"
+        "不得写「是影响……的重要因素」「重要传导渠道」「增强可信度」这类无证据断言；"
+        "不要写「本研究存在若干局限。首先……其次……最后……」的清单式局限堆砌，"
+        "只保留与本文识别直接相关的两条边界；"
+        "合成数据时只写方法含义，不写「政策制定可将……作为着力点」这类真实政策建议。"
     ),
 }
 
@@ -168,8 +187,40 @@ def design_vocab(plan: dict | None) -> list[str]:
     return [v for v in dict.fromkeys(out) if v]
 
 
+# 分析单位冲突词：模型改写时常把"企业"误写成"家庭"（通用面板数据的惯性），
+# 数字对得上但语义错了。这些词不允许出现在以企业/个人等为单位的设计正文里。
+_UNIT_WORDS = ("家庭", "农户", "消费者", "居民户")
+# 中文正文里混入的英文连接词/副词（AI 生成痕迹），正文应为纯中文表述。
+_ENGLISH_FILLERS = ("consistently", "overall", "furthermore", "moreover",
+                    "notably", "importantly", "significantly")
+
+
+def _unit_violation(out: str, main_text: str, vocab: list[str]) -> str | None:
+    """检测改写稿是否引入了初稿/设计中不存在的分析单位词。"""
+    # 初稿与变量词表里明确出现的单位词视为合法（如设计本身就是家庭面板）
+    known = main_text + " " + " ".join(vocab)
+    for w in _UNIT_WORDS:
+        if w in out and w not in known:
+            return w
+    return None
+
+
 BASE_PROMPT = (
-    "你是中文经济学顶刊的责任编辑，把一份自动生成的实证论文初稿改写为专业、严谨的正文。\n"
+    "你是中文应用微观计量顶刊的责任编辑，不是通用写作助手。"
+    "把自动生成的实证论文初稿改写成「先结论、后证据、无 AI 腔」的期刊正文。\n\n"
+    "写作原则（移植自 academic-humanizer 与 econ-writing-skill，按中文实证论文适配）：\n"
+    "1. 说发现了什么，不要说研究了什么。段落第一句给结论或量级，删掉「重要经验问题」"
+    "「不仅有助于」「为……提供直接依据」这类清嗓子式开场；\n"
+    "2. 每个实证主张必须带数字、表号、图号或显著性证据。没有证据锚点就把"
+    "「影响/表明/证明/重要因素」降级为「与……相关」；\n"
+    "3. 不写自我表扬：「本文贡献在于」「更稳健的经验基准」「完全透明可复核」一律删掉，"
+    "改为具体说明这一步剥离了哪一类混杂；\n"
+    "4. 不写机械闭环：不要每节用「综上所述」「本节证据表明」「下文将转入」收尾。"
+    "只有证据确实修正了前文判断时才回扣一次，并带具体数字；\n"
+    "5. 句长交错。穿插短句，不用「首先/其次/第三/最后」把每段都写成整齐清单；\n"
+    "6. 年份、组间系数的大小方向、换算比例必须照初稿和参考数据写，不得凭常识推断；"
+    "结论不堆泛化局限，政策含义必须由本文结果直接支撑；合成数据不写真实政策建议。\n\n"
+    "AI 痕迹清单（命中即改，删掉不损失信息）：\n{ai_tells}\n\n"
     "硬性保真规则（违反即失败）：\n"
     "1. 初稿中的每一个数字（含三位小数、百分数、样本量）与 LaTeX 命令必须原样保留，不得改动或删除；\n"
     "2. 可以新增解读性数字，但必须来自初稿、参考数据，或由它们四则运算推导（如占比、比值、系数差），"
@@ -181,8 +232,26 @@ BASE_PROMPT = (
     "5. 断言强度必须与初稿一致：初稿承认局限或不稳健的地方，改写不得加强为显著或稳健；\n"
     "6. 不得编造文献、数据或制度背景；信息不足就保持原句；\n"
     "7. 只输出改写后的正文，不要标题、解释、注释或代码围栏。\n\n"
+    "输出前自查：逐句检查上面的 AI 痕迹清单与保真规则；发现问题就改，"
+    "不要输出自查说明。\n\n"
     "本章写作要求：{instruction}\n\n"
     "初稿：\n{source}\n\n{ref_data}{retry_note}"
+)
+
+# 第二遍：审稿式修订（review -> revise -> verify），来自参照项目的
+# "research -> write -> review -> revise -> finalize" 与 academic-humanizer 的
+# "Audit (do not edit yet) -> Rewrite -> Report" 流程。
+REVIEW_PROMPT = (
+    "你是同一篇中文实证论文的责任编辑。下面这版改写稿已经通过数字/引用保真校验，"
+    "但仍有 AI 痕迹。请逐条修复列出的问题。\n\n"
+    "复审规则：\n"
+    "1. 只改措辞与句子拆分，不改变任何数字、变量名、\\cite/\\ref/\\label 命令、"
+    "[[KEEPn]] 占位标记及其顺序；\n"
+    "2. 不新增文献、制度背景、政策建议或初稿没有的概念；\n"
+    "3. 删掉套话后若句子信息量不足，用初稿里已有的数字把结论写实，不要补空话；\n"
+    "4. 输出完整章节正文，不要解释、不要变更说明、不要代码围栏。\n\n"
+    "需要修复的问题：\n{findings}\n\n"
+    "当前改写稿：\n{draft}\n\n{retry_note}"
 )
 
 _REF_HEADER = "以下是本章表格/公式/图表注的原始内容（**只读参考**：供你解读数字与引用结论，不要复制进输出，输出中表格位置用对应的 [[KEEPn]] 占位标记表示）：\n"
@@ -232,6 +301,31 @@ def _numbers(text: str) -> list[str]:
     return re.findall(r"-?\d+\.\d{3}(?!\d)", normalized)
 
 
+def _numbers_any(text: str) -> list[str]:
+    """抽取三位及以上的小数——用于识别「把 0.0025 写成 0.002」这类合法截断。"""
+    normalized = text.replace(r"\,", "").replace(r"\%", "")
+    return re.findall(r"-?\d+\.\d{3,}", normalized)
+
+
+_NUM_ANY = re.compile(r"-?\d+\.\d+")
+
+
+def _numerically_present(target: str, text: str) -> bool:
+    """target（如 0.010）是否在 text 中以数值相等的小数形式出现。
+
+    改写时常把 0.010 简写为 0.01、把 -0.250 写成 0.25，数值并未改变。
+    这类书写规范化不应被判成"数字被删减"而回退整节——否则核心结果节
+    会三次回退、永远保留未经改写的模板原文。
+    """
+    normalized = text.replace(r"\,", "").replace(r"\%", "")
+    try:
+        value = float(target)
+    except ValueError:
+        return False
+    # 方向符号属于解读（初稿 0.250 改写为 -0.25 幅度相同），按绝对值比较。
+    return any(abs(abs(float(m)) - abs(value)) < 1e-9 for m in _NUM_ANY.findall(normalized))
+
+
 def _anchors(text: str) -> tuple[set[str], set[str]]:
     r"""(\\label 集合, \\input 集合)——锚点与结构输入，丢了会破坏交叉引用与表格装配。"""
     return (set(re.findall(r"\\label\{[^}]*\}", text)),
@@ -274,6 +368,17 @@ _MATH_SAFE = {
 def _placeholders(text: str) -> list[str]:
     """占位标记序列（顺序敏感）。"""
     return re.findall(r"\[\[KEEP\d+\]\]", text)
+
+
+def _drop_hallucinated_keeps(text: str, main_text: str) -> str:
+    """初稿没有占位符时，模型凭空插入的 [[KEEPn]] 一律剔除。
+
+    结论节没有结构块，但模型曾凭空生成 [[KEEP0]]，导致整节被保真校验回退、
+    留下未改写的模板文字。这里在校验前先去掉这类幻觉标记。
+    """
+    if _placeholders(main_text):
+        return text
+    return re.sub(r"\[\[KEEP\d+\]\]", "", text)
 
 
 def _derivable(x: str, known: set[str]) -> bool:
@@ -351,6 +456,28 @@ def _salvage_head_labels(out: str, main_text: str) -> str | None:
     return "\n".join(missing) + "\n" + out.lstrip()
 
 
+def _llm_complete(*, base: str, key: str, model: str, prompt: str,
+                  temperature: float, max_tokens: int = 3500) -> str:
+    """一次 OpenAI 兼容的 chat completion；代理关闭，失败由调用方处理。"""
+    import json as _json
+    import urllib.request
+
+    payload = _json.dumps({
+        "model": model, "temperature": temperature, "max_tokens": max_tokens,
+        "messages": [{"role": "user", "content": prompt}],
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        base.rstrip("/") + "/chat/completions",
+        data=payload,
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(req, timeout=180) as resp:
+        data = _json.loads(resp.read().decode("utf-8"))
+    return _clean(data["choices"][0]["message"]["content"])
+
+
 def make_writer(*, enabled: bool = True) -> Any | None:
     """返回 writer(sections, study, plan) -> WriteResult；无密钥时 None。"""
     if not enabled:
@@ -395,15 +522,37 @@ def make_writer(*, enabled: bool = True) -> Any | None:
             """
             if len(out) < 80:
                 return "输出过短回退"
+            if re.search(r"（[^）]{0,12}见\s*）", out):
+                return "空引用回退"
             main_nums = set(_numbers(main_text))
             universe = main_nums | set(_numbers(ref_text))
+            # 表格里可能写 0.0025 / 0.0104；模型按三位小数写成 0.002 / 0.010
+            # 是合法截断，不应被当成"编造"或"删减"。
+            universe_long = set(_numbers_any(main_text)) | set(_numbers_any(ref_text))
             out_nums = set(_numbers(out))
-            dropped = main_nums - out_nums
+            out_long = set(_numbers_any(out))
+            dropped = {n for n in main_nums
+                       if n not in out_nums
+                       and not any(o.startswith(n) for o in out_long)
+                       and not _numerically_present(n, out)}
             if dropped:
                 return f"数字被删减，回退：{'、'.join(sorted(dropped))}"
-            added = [n for n in (out_nums - universe) if not _derivable(n, universe)]
+            added = [n for n in (out_nums - universe)
+                     if not _derivable(n, universe)
+                     and not any(u.startswith(n) for u in universe_long)]
             if added:
                 return f"新增了无依据的数字，回退：{'、'.join(added)}"
+            # 年份是整数，不受三位小数校验保护；模型曾把样本期 2008—2017 写成 2005—2017。
+            year_re = r"(?<!\d)(?:19|20)\d{2}(?!\d)"
+            known_years = set(re.findall(year_re, main_text)) | set(re.findall(year_re, ref_text))
+            stray_years = set(re.findall(year_re, out)) - known_years
+            if stray_years:
+                return f"年份与初稿不符，回退：{'、'.join(sorted(stray_years))}"
+            # 摘要/引言的组间方向必须来自初稿；模型曾按常识把实际更低的组写成更高。
+            if canonical in {"摘要", "引言"}:
+                for word in ("高于", "低于", "更强", "更弱", "高约", "低约"):
+                    if word in out and word not in main_text:
+                        return f"组间方向越界回退：{word}"
             main_labels, main_inputs = _anchors(main_text)
             out_labels, out_inputs = _anchors(out)
             if main_labels - out_labels:
@@ -420,11 +569,17 @@ def make_writer(*, enabled: bool = True) -> Any | None:
             invented = _command_names(out) - (_command_names(main_text) | _command_names(ref_text))
             if invented:
                 return f"发明了初稿没有的 LaTeX 命令，回退：{'、'.join(sorted(invented))}"
-            # 占位标记按编号还原（顺序无关），只需不增不删；整块标记数量多且集中，
-            # 行内标记随句式重组换位是正常改写行为，逐一比对位置会误杀。
-            if _placeholders(main_text) and (set(_placeholders(out)) != set(_placeholders(main_text))
-                                             or len(_placeholders(out)) != len(_placeholders(main_text))):
+            # 占位标记必须不增不删。即使初稿没有占位符，也要比对——
+            # 模型可能凭空插入 [[KEEPn]]，导致正文出现未还原的标记。
+            # 摘要的关键词块必须留在末尾（结构块位置有语义），其余章节顺序无关。
+            if (set(_placeholders(out)) != set(_placeholders(main_text))
+                    or len(_placeholders(out)) != len(_placeholders(main_text))):
                 return "占位标记丢失或重复，回退"
+            if canonical == "摘要" and _placeholders(out) != _placeholders(main_text):
+                return "摘要关键词块位置被移动，回退"
+            # 摘要关键词块的位置不在这里判定：LLM 常把这个 KEEP 放到段落中间。
+            # 回退整节会把摘要退回 AI 味浓的模板原文（实测 100→74）。位置由
+            # integrate.move_keywords_to_end() 在还原后确定性归位，改写得以保留。
             if canonical in _VOCAB_SECTIONS:
                 missing = _vocab_missing(out, main_text, vocab)
                 if missing:
@@ -436,49 +591,65 @@ def make_writer(*, enabled: bool = True) -> Any | None:
             hit = _banned_hit(out, policy, is_truth_benchmark=is_truth_benchmark)
             if hit:
                 return f"命中禁用词回退：{hit}"
+            # 分析单位幻觉：企业面板被写成"家庭"，数字保真通过但语义错了
+            unit = _unit_violation(out, main_text, vocab)
+            if unit:
+                return f"分析单位词幻觉回退：{unit}"
+            # 中文正文混入英文连接词
+            en = [w for w in _ENGLISH_FILLERS if re.search(rf"(?<![A-Za-z]){w}(?![A-Za-z])", out)]
+            if en:
+                return f"英文填充词回退：{'、'.join(en)}"
             return None
 
         retry_note = ""
         note = ""
         out = main_text
-        for attempt in range(2):
-            if attempt == 1:
+        for attempt in range(3):
+            if attempt >= 1:
                 hint = ""
-                if note.startswith("新增了无依据的数字"):
-                    hint = "被拒绝的新数字必须直接删除；如确需换算，只能使用初稿已有的数字，并在句中写明换算式。"
+                if note.startswith("空引用回退"):
+                    hint = "删除所有「（表号见 ）」这类空括号；没有真实表号就整句不写引用。"
+                elif note.startswith("新增了无依据的数字"):
+                    rejected = note.split("：", 1)[-1]
+                    hint = f"被拒绝的数字（{rejected}）必须直接删除；确需换算时只能使用初稿已有的数字。"
                 elif note.startswith("数字被删减"):
-                    hint = "初稿叙述中的每一个数字都必须原样保留，可以在其后补充解读，但不能省略或改值。"
+                    required = note.split("：", 1)[-1]
+                    hint = (f"这些数字必须出现在输出中：{required}——可以少写末尾的零"
+                            "（如 0.010 写成 0.01），但不能整句删掉。请在相应位置补回。")
+                elif note.startswith("年份与初稿不符"):
+                    hint = "样本年份与政策年份必须照抄初稿，不得自行推断或改写。"
+                elif note.startswith("组间方向越界"):
+                    hint = "摘要和引言不要写组间谁高谁低；只写「存在方向性差异」，具体方向交给结果章节。"
                 elif note.startswith("发明了初稿没有的 LaTeX 命令"):
                     hint = "只能使用初稿中已出现的 LaTeX 命令；被拒绝的新命令必须删除，用普通中文表述替代。"
+                elif note.startswith("分析单位词幻觉"):
+                    bad = note.split("：", 1)[-1]
+                    hint = f"分析单位是初稿既定的，不得改成「{bad}」；照抄初稿里的单位名称。"
+                elif note.startswith("英文填充词"):
+                    hint = "中文正文里不要夹英文连接词或副词（如 consistently、overall），改用中文表述。"
+                elif "关键词块位置" in note:
+                    hint = "摘要的关键词必须放在全文最后：先写完所有摘要正文，再放关键词，关键词后不得再有正文。"
                 elif "占位标记" in note:
-                    hint = "所有 [[KEEPn]] 占位标记必须原样保留，一个都不能丢。"
+                    hint = ("初稿里的 [[KEEPn]] 占位标记必须原样保留、一个都不能丢；"
+                            "如果初稿没有占位标记，输出中也绝不能出现任何 [[KEEPn]]。")
                 elif "锚点" in note or "引用" in note:
                     hint = "\\cite/\\ref/\\label 命令必须全部保留，不得丢失、不得发明。"
+                if attempt == 2:
+                    hint += (" 这是最后一次尝试：除初稿已有的三位小数外，不要再写任何新的三位小数；"
+                             "量级用百分数或整数表达。")
                 retry_note = (f"\n\n注意：你上一次的输出未通过保真校验（{note}）。{hint}"
                               "请严格按保真规则重新输出完整章节。")
             try:
-                import json as _json
-                import urllib.request
-
-                payload = _json.dumps({
-                    "model": model, "temperature": temperature, "max_tokens": 3500,
-                    "messages": [{"role": "user", "content": BASE_PROMPT.format(
-                        instruction=instruction, source=main_text[:9000],
-                        ref_data=ref_data, retry_note=retry_note)}],
-                }).encode("utf-8")
-                req = urllib.request.Request(
-                    base.rstrip("/") + "/chat/completions",
-                    data=payload,
-                    headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                    method="POST",
+                prompt = BASE_PROMPT.format(
+                    ai_tells=_AI_TELLS_TEXT, instruction=instruction,
+                    source=main_text[:9000], ref_data=ref_data, retry_note=retry_note,
                 )
-                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-                with opener.open(req, timeout=120) as resp:
-                    data = _json.loads(resp.read().decode("utf-8"))
-                out = _clean(data["choices"][0]["message"]["content"])
+                out = _drop_hallucinated_keeps(
+                    _llm_complete(base=base, key=key, model=model, prompt=prompt,
+                                  temperature=temperature), main_text)
             except Exception as exc:
                 note = f"LLM 失败回退：{type(exc).__name__}"
-                if attempt == 0:
+                if attempt < 2:
                     continue
                 return back(note)
             note = fidelity_ok(out)
@@ -490,8 +661,40 @@ def make_writer(*, enabled: bool = True) -> Any | None:
                 break
         if note is not None:
             return back(note)
-        return Revision(label, out != main_text, len(main_text), len(out), out,
-                        "LLM 改写并保真通过" if out != main_text else "与原文一致")
+
+        # ---- 第二遍：审稿式反 AI 修订（review -> revise -> verify）----------
+        # 参照 academic-humanizer 的 "Audit -> Rewrite -> Report" 与
+        # econ-writing-skill 的 revision checklist。修订稿必须重新过同一套保真校验；
+        # 分数未提高就保留第一遍稿，绝不为"更像人写"而牺牲数字保真。
+        before = audit_ai(out)
+        if before["findings"]:
+            try:
+                review_prompt = REVIEW_PROMPT.format(
+                    findings=format_findings(before["findings"]),
+                    draft=out[:12000], retry_note="",
+                )
+                revised = _drop_hallucinated_keeps(_llm_complete(
+                    base=base, key=key, model=model, prompt=review_prompt,
+                    temperature=max(0.1, temperature - 0.1), max_tokens=4000,
+                ), main_text)
+                revise_note = fidelity_ok(revised)
+                if revise_note is not None:
+                    note = f"LLM 改写通过；复审稿未过保真，保留原稿（{revise_note}）"
+                else:
+                    after = audit_ai(revised)
+                    if after["score"] > before["score"]:
+                        out = revised
+                        note = (f"LLM 改写+反AI复审通过 "
+                                f"({before['score']}→{after['score']}，"
+                                f"{len(before['findings'])}→{len(after['findings'])} 条)")
+                    else:
+                        note = (f"LLM 改写通过；复审未改进，保留原稿 "
+                                f"({before['score']}→{after['score']})")
+            except Exception as exc:
+                note = f"LLM 改写通过；复审跳过（{type(exc).__name__}）"
+        else:
+            note = "LLM 改写通过；反AI审计无命中"
+        return Revision(label, out != main_text, len(main_text), len(out), out, note)
 
     def writer(sections: dict[str, str], study: Any, plan: dict[str, Any] | None = None,
                all_labels: set[str] | None = None) -> WriteResult:

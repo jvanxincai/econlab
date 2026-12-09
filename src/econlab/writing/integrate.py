@@ -80,6 +80,68 @@ def unmask_blocks(text: str, blocks: list[str]) -> str:
     return text
 
 
+def clean_empty_refs(text: str) -> str:
+    """删除模型生成的空引用括号，如「（表号见 ）」「（计算依据见 ）」。"""
+    return re.sub(r"（[^）]{0,12}见\s*）", "", text)
+
+
+def move_keywords_to_end(text: str) -> str:
+    r"""把摘要里的关键词块确定性移到摘要末尾。
+
+    LLM 改写时经常把代表关键词的 [[KEEPn]] 放到段落中间，导致关键词夹在正文里。
+    与其让整节回退到 AI 味浓的模板原文，不如在还原占位块后直接把关键词块归位。
+    """
+    m = re.search(r"\\vspace\{[^}]*\}\s*\n\s*\\noindent\\textbf\{关键词：\}[^\n]*", text)
+    if not m:
+        return text
+    block = m.group().strip()
+    # 若关键词本就在末尾，无需改动
+    if not text[m.end():].strip():
+        return text
+    # 从原位置移除，追加到末尾
+    out = (text[:m.start()] + text[m.end():]).rstrip()
+    return out + "\n\n" + block + "\n"
+
+
+def dedupe_itemize_significance(text: str) -> str:
+    r"""去掉同一 \item 内重复的显著性套话，只保留首次出现。
+
+    模板原文常在一条里既写「0.250***」又在末尾写「在 1% 的水平上显著」两次，
+    读起来像机器清单。删除重复尾句不触碰任何数字或星号。
+    """
+    sig = "在 1\\% 的水平上显著"
+
+    def fix_line(line: str) -> str:
+        if not line.lstrip().startswith("\\item"):
+            return line
+        # 只处理行尾的重复；正文中首次出现（如括号里的解释）保留
+        count = line.count(sig)
+        if count <= 1:
+            return line
+        head, tail = line.rsplit(sig, 1)
+        # 尾句若只是重复（后面仅剩标点/空白），删除它
+        if not tail.strip(" ，。；;、 "):
+            return head.rstrip(" ，。；;、 ") + "。"
+        return line
+
+    return "\n".join(fix_line(line) for line in text.splitlines())
+
+
+def escape_bare_percent(text: str) -> str:
+    r"""把叙述文字里的裸 ``%`` 转成 ``\%``，避免 LaTeX 把后半句当注释。
+
+    以 ``%`` 开头的整行是作者有意写的 LaTeX 注释，保持原样；
+    已经转义的 ``\%`` 不动。
+    """
+    out: list[str] = []
+    for line in text.splitlines():
+        if line.lstrip().startswith("%"):
+            out.append(line)
+            continue
+        out.append(re.sub(r"(?<!\\)%", r"\\%", line))
+    return "\n".join(out)
+
+
 def enhance(
     main_path: str | Path,
     *,
@@ -146,12 +208,20 @@ def enhance(
                  if label in spans]
         for label, (s, e), new_text in sorted(pairs, key=lambda x: -x[1][0]):
             restored = unmask_blocks(new_text, blocks_map[label])
+            # 摘要：把被 LLM 挪到段落中间的关键词块确定性归位到末尾
+            if label == "摘要":
+                restored = move_keywords_to_end(restored)
+            # 双保险：即使 writer 的保真校验漏掉凭空插入的占位符，也不能把它写进论文。
+            if re.search(r"\[\[KEEP\d+\]\]", restored):
+                print(f"[writing] {label} 改写稿残留 [[KEEPn]]，跳过本节改写")
+                continue
             # 直角引号统一为中文弯引号，与模板体例一致
             restored = restored.replace("「", "“").replace("」", "”")
             tex = tex[:s] + "\n" + restored + "\n" + tex[e:]
             changed += 1
-        if changed:
-            path.write_text(tex, encoding="utf-8")
+    # 裸 % 会把同一行后面的正文变成 LaTeX 注释；无论是否用 LLM 都要转义
+    tex = dedupe_itemize_significance(clean_empty_refs(escape_bare_percent(tex)))
+    path.write_text(tex, encoding="utf-8")
 
     # 门禁：无论是否用 LLM 都跑，确保确定性模板本身也干净
     literature = ""

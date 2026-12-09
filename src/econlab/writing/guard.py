@@ -16,6 +16,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .anti_ai import audit as audit_ai_tells
 from .contracts import (
     BANNED_PHRASES,
     CLAIM_STRENGTH,
@@ -199,6 +200,10 @@ def guard(
     findings += check_citations(main_tex)
     findings += check_claim_strength(main_tex, plan)
     findings += check_banned(main_tex)
+    # 反 AI 腔审计（移植自 academic-humanizer / econ-writing-skill）：
+    # 全部为 medium，不阻塞构建，但必须出现在报告里供改写层复审与用户核查。
+    ai_report = audit_ai_tells(main_tex)
+    findings += ai_report["findings"]
     is_truth_benchmark = bool(getattr(study, "has_truth", False))
     findings += check_demo_banner(main_tex, policy, is_truth_benchmark=is_truth_benchmark)
     if literature_tex:
@@ -215,7 +220,10 @@ def guard(
             "claim_strength": not any(f["check"] == "causal_overreach" for f in findings),
             "style": not any(f["check"] == "style" for f in findings),
             "demo_banner": not any(f["check"] == "demo_banner" for f in findings),
+            "anti_ai": not any(f["check"] == "ai_tell" for f in findings),
+            "claim_evidence": not any(f["check"] == "claim_evidence" for f in findings),
         },
+        "ai_tell_score": ai_report["score"],
         "counts": {"high": high, "medium": sum(1 for f in findings if f["severity"] == SEV_MED),
                    "low": sum(1 for f in findings if f["severity"] == SEV_LOW)},
         "findings": findings,
