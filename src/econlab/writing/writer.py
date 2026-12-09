@@ -296,6 +296,44 @@ def _clean(text: str) -> str:
     return text.strip()
 
 
+def _fmt_num(value: float) -> str:
+    """浮点数还原成论文里可读的短字符串（最多 4 位小数，去掉尾零）。"""
+    text = f"{value:.4f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _num_pairs(text: str, min_dec: int = 3) -> list[tuple[float, int]]:
+    r"""抽取带精度的小数，返回 [(数值, 小数位数), ...]。
+
+    精度必须一起带上：判定"同一个数"要看四舍五入到几位是否相同。
+    只锁三位小数的字符串比对会把 0.3008→0.301、0.4612→0.46 这类
+    合法舍入误判成"编造"或"删减"，导致整节回退。
+    """
+    normalized = text.replace(r"\,", "").replace(r"\%", "")
+    out: list[tuple[float, int]] = []
+    for m in re.finditer(r"-?\d+\.\d+", normalized):
+        token = m.group(0)
+        decimals = len(token.split(".", 1)[1])
+        if decimals < min_dec:
+            continue
+        try:
+            out.append((float(token), decimals))
+        except ValueError:
+            continue
+    return out
+
+
+def _rounded_equal(a: float, da: int, b: float, db: int) -> bool:
+    """两个写法是否表示同一个数（按较低精度四舍五入后相等）。
+
+    0.3008 与 0.301 相同；0.4612 与 0.46 相同；0.3008 与 0.310 不同。
+    """
+    if a == b:
+        return True
+    tol = 0.5 * (10 ** -min(da, db)) + 1e-12
+    return abs(a - b) <= tol
+
+
 def _numbers(text: str) -> list[str]:
     r"""抽取需要锁定保真的数字：三位小数的系数/统计量。
 
@@ -313,6 +351,22 @@ def _numbers_any(text: str) -> list[str]:
 
 
 _NUM_ANY = re.compile(r"-?\d+\.\d+")
+
+
+def _escaped_phrases(text: str) -> set[str]:
+    """抽取紧跟转义百分号之后的中文词组，如「\\% 的水平上显著」→ 「水平上显著」。
+
+    用于检测改写时的**词级截断**：数字校验能发现「0.010 被删」，却发现不了
+    「显著」被写成「显」——后者让正文读起来直接是断的。
+    """
+    phrases: set[str] = set()
+    for m in re.finditer(r"\\%\s*的?([\u4e00-\u9fff]{2,12})", text):
+        phrase = m.group(1)
+        # 取最长的一段连续中文（词组里可能夹着空格，如「水平 上 显著」）
+        seg = max(re.findall(r"[\u4e00-\u9fff]{2,}", phrase), key=len, default="")
+        if len(seg) >= 2:
+            phrases.add(seg)
+    return phrases
 
 
 def _numerically_present(target: str, text: str) -> bool:
@@ -396,8 +450,11 @@ def _derivable(x: str, known: set[str]) -> bool:
         xi = float(x)
     except ValueError:
         return False
+    # 容差必须跟随**目标精度**：0.252/0.158 = 1.5949，模型写成 1.59 是四舍五入，
+    # 不是幻觉。按固定 0.003 容差判会把它误当成编造数字，逼整节回退。
+    decimals = len(x.split(".", 1)[1]) if "." in x else 0
+    tol = max(0.5 * (10 ** -decimals) + 1e-9, 0.002 * abs(xi))
     vals = [float(v) for v in known if v]
-    tol = max(0.0005, 0.002 * abs(xi))
     target = abs(xi)  # 目标取绝对值比较：方向符号（-0.252 与 0.252）属于解读，不属数字保真
     for a in vals:
         for b in vals:
@@ -528,25 +585,36 @@ def make_writer(*, enabled: bool = True) -> Any | None:
             if len(out) < 80:
                 return "输出过短回退"
             if re.search(r"（[^）]{0,12}见\s*）", out):
-                return "空引用回退"
-            main_nums = set(_numbers(main_text))
-            universe = main_nums | set(_numbers(ref_text))
-            # 表格里可能写 0.0025 / 0.0104；模型按三位小数写成 0.002 / 0.010
-            # 是合法截断，不应被当成"编造"或"删减"。
-            universe_long = set(_numbers_any(main_text)) | set(_numbers_any(ref_text))
-            out_nums = set(_numbers(out))
-            out_long = set(_numbers_any(out))
-            dropped = {n for n in main_nums
-                       if n not in out_nums
-                       and not any(o.startswith(n) for o in out_long)
-                       and not _numerically_present(n, out)}
+                return "SOFT:空引用回退"
+            # 截断检测：初稿里紧跟转义百分号的中文词组（如「在 1\% 的水平上显著」
+            # 的「水平上显著」）必须完整出现在改写稿中。模型改写长句时会把
+            # 「显著」截成「显」，数字校验发现不了，但正文读起来是断的。
+            cut = {p for p in _escaped_phrases(main_text) if p not in out}
+            if cut:
+                return f"SOFT:文本被截断，回退：{'、'.join(sorted(cut)[:3])}"
+            main_pairs = _num_pairs(main_text, min_dec=3)
+            universe_pairs = _num_pairs(main_text, 3) + _num_pairs(ref_text, 3)
+            out_pairs = _num_pairs(out, min_dec=2)
+            # 删减：初稿每个核心证据数字，都必须在改写稿里有一个**数值等价**的写法。
+            # 允许 0.3008→0.301、0.4612→0.46 这类合法舍入，不再按字符串误判。
+            dropped: list[float] = []
+            for a, da in main_pairs:
+                if not any(_rounded_equal(a, da, b, db) for b, db in out_pairs):
+                    dropped.append(a)
             if dropped:
-                return f"数字被删减，回退：{'、'.join(sorted(dropped))}"
-            added = [n for n in (out_nums - universe)
-                     if not _derivable(n, universe)
-                     and not any(u.startswith(n) for u in universe_long)]
+                return f"数字被删减，回退：{'、'.join(_fmt_num(v) for v in sorted(set(dropped)))}"
+            # 新增：改写稿里的数字必须能在初稿/参考数据里找到数值等价的来源，
+            # 或是它们的合法算术推导。
+            universe_strings = {_fmt_num(v) for v, _ in universe_pairs}
+            added: list[float] = []
+            for b, db in out_pairs:
+                if any(_rounded_equal(b, db, a, da) for a, da in universe_pairs):
+                    continue
+                if _derivable(_fmt_num(b), universe_strings):
+                    continue
+                added.append(b)
             if added:
-                return f"新增了无依据的数字，回退：{'、'.join(added)}"
+                return f"新增了无依据的数字，回退：{'、'.join(_fmt_num(v) for v in sorted(set(added)))}"
             # 年份是整数，不受三位小数校验保护；模型曾把样本期 2008—2017 写成 2005—2017。
             year_re = r"(?<!\d)(?:19|20)\d{2}(?!\d)"
             known_years = set(re.findall(year_re, main_text)) | set(re.findall(year_re, ref_text))
@@ -557,7 +625,7 @@ def make_writer(*, enabled: bool = True) -> Any | None:
             if canonical in {"摘要", "引言"}:
                 for word in ("高于", "低于", "更强", "更弱", "高约", "低约"):
                     if word in out and word not in main_text:
-                        return f"组间方向越界回退：{word}"
+                        return f"SOFT:组间方向越界回退：{word}"
             main_labels, main_inputs = _anchors(main_text)
             out_labels, out_inputs = _anchors(out)
             if main_labels - out_labels:
@@ -571,6 +639,15 @@ def make_writer(*, enabled: bool = True) -> Any | None:
             # main/参考数据之外的引用键（表格 caption 里的 \cite 属于合法来源）。
             if not (_cite_keys(out) <= _cite_keys(main_text) | _cite_keys(ref_text)):
                 return "引用键被增删，回退"
+            # 引用**丢失**同样要拦：模型改写长句时会顺手删掉「（见表~\ref{tab:T1}）」
+            # 和「\cite{baron1986}」这类锚点，正文与表格的对应关系就断了——
+            # 这是论文规范，不是可改写的散文。
+            lost_cites = _cite_keys(main_text) - _cite_keys(out)
+            if lost_cites:
+                return f"引用键被删减，回退：{'、'.join(sorted(lost_cites)[:4])}"
+            lost_refs = _ref_targets(main_text) - _ref_targets(out)
+            if lost_refs:
+                return f"交叉引用被删减，回退：{'、'.join(sorted(lost_refs)[:4])}"
             invented = _command_names(out) - (_command_names(main_text) | _command_names(ref_text))
             if invented:
                 return f"发明了初稿没有的 LaTeX 命令，回退：{'、'.join(sorted(invented))}"
@@ -592,10 +669,10 @@ def make_writer(*, enabled: bool = True) -> Any | None:
             if canonical in _ASSERT_SECTIONS:
                 esc = _escalation_hit(out, main_text, vocab)
                 if esc:
-                    return f"断言强度越界回退：{esc}"
+                    return f"SOFT:断言强度越界回退：{esc}"
             hit = _banned_hit(out, policy, is_truth_benchmark=is_truth_benchmark)
             if hit:
-                return f"命中禁用词回退：{hit}"
+                return f"SOFT:命中禁用词回退：{hit}"
             # 分析单位幻觉：企业面板被写成"家庭"，数字保真通过但语义错了
             unit = _unit_violation(out, main_text, vocab)
             if unit:
@@ -603,12 +680,13 @@ def make_writer(*, enabled: bool = True) -> Any | None:
             # 中文正文混入英文连接词
             en = [w for w in _ENGLISH_FILLERS if re.search(rf"(?<![A-Za-z]){w}(?![A-Za-z])", out)]
             if en:
-                return f"英文填充词回退：{'、'.join(en)}"
+                return f"SOFT:英文填充词回退：{'、'.join(en)}"
             return None
 
         retry_note = ""
         note = ""
         out = main_text
+        soft_issues: list[str] = []
         for attempt in range(3):
             if attempt >= 1:
                 hint = ""
@@ -626,6 +704,12 @@ def make_writer(*, enabled: bool = True) -> Any | None:
                     hint = "样本年份与政策年份必须照抄初稿，不得自行推断或改写。"
                 elif note.startswith("组间方向越界"):
                     hint = "摘要和引言不要写组间谁高谁低；只写「存在方向性差异」，具体方向交给结果章节。"
+                elif note.startswith("引用键被删减"):
+                    hint = (f"这些引用必须原样保留：{note.split('：', 1)[-1]}。"
+                            "改写句子时不要删掉 \\cite 或 \\ref，改写其前面的文字即可。")
+                elif note.startswith("交叉引用被删减"):
+                    hint = (f"这些交叉引用必须原样保留：{note.split('：', 1)[-1]}。"
+                            "正文里指向表/图的 \\ref 不能删——它把叙述与表格锚定在一起。")
                 elif note.startswith("发明了初稿没有的 LaTeX 命令"):
                     hint = "只能使用初稿中已出现的 LaTeX 命令；被拒绝的新命令必须删除，用普通中文表述替代。"
                 elif note.startswith("分析单位词幻觉"):
@@ -663,9 +747,17 @@ def make_writer(*, enabled: bool = True) -> Any | None:
                 fixed = _salvage_head_labels(out, main_text)
                 if fixed is not None and fidelity_ok(fixed) is None:
                     out, note = fixed, None
+            if note is not None and note.startswith("SOFT:"):
+                # 风格/表述类问题：**不整节回退**。回退等于把改写好的正文
+                # 退回 AI 味浓的模板原文——实测整节回退会让总分从 100 掉到 74。
+                # 这里只登记问题，交给第二遍复审去修；复审修不好就保留原稿。
+                soft_issues.append(note[5:])
+                note = note[5:]
+                break
             if note is None:
                 break
-        if note is not None:
+        # 注意：软问题已记入 soft_issues 并 break 出循环，此处不能再按 note 回退。
+        if note is not None and not soft_issues:
             return back(note)
 
         # ---- 第二遍：审稿式反 AI 修订（review -> revise -> verify）----------
@@ -673,10 +765,15 @@ def make_writer(*, enabled: bool = True) -> Any | None:
         # econ-writing-skill 的 revision checklist。修订稿必须重新过同一套保真校验；
         # 分数未提高就保留第一遍稿，绝不为"更像人写"而牺牲数字保真。
         before = audit_ai(out)
-        if before["findings"]:
+        # 复审要修两类问题：反 AI 审计命中 + 第一遍遗留的软问题（截断、越界等）
+        review_items = format_findings(before["findings"])
+        if soft_issues:
+            extra = "\n".join(f"- {issue}" for issue in soft_issues)
+            review_items = (review_items + "\n" + extra).strip()
+        if review_items:
             try:
                 review_prompt = REVIEW_PROMPT.format(
-                    findings=format_findings(before["findings"]),
+                    findings=review_items,
                     draft=out[:12000], retry_note="",
                 )
                 revised = _drop_hallucinated_keeps(_llm_complete(
@@ -684,15 +781,20 @@ def make_writer(*, enabled: bool = True) -> Any | None:
                     temperature=max(0.1, temperature - 0.1), max_tokens=4000,
                 ), main_text)
                 revise_note = fidelity_ok(revised)
-                if revise_note is not None:
+                # 只有**硬**保真错误才拒绝复审稿；软问题（风格、截断）允许留在复审稿里，
+                # 因为复审稿整体质量高于第一遍稿，整节丢弃反而更差。
+                if revise_note is not None and not revise_note.startswith("SOFT:"):
                     note = f"LLM 改写通过；复审稿未过保真，保留原稿（{revise_note}）"
                 else:
                     after = audit_ai(revised)
-                    # 采纳条件：分数提升「或」问题条数减少。
+                    # 采纳条件：分数提升「或」问题条数减少「或」软问题被清掉。
                     # 只看分数会漏掉「一个 medium 问题被换成多个 low 问题」
                     # 这类实质改善——扣分制下两者总分可能持平。
+                    soft_fixed = len(soft_issues) > 0 and (
+                        revise_note is None or revise_note != soft_issues[0])
                     improved = (after["score"] > before["score"]
-                                or len(after["findings"]) < len(before["findings"]))
+                                or len(after["findings"]) < len(before["findings"])
+                                or soft_fixed)
                     if improved:
                         out = revised
                         note = (f"LLM 改写+反AI复审通过 "

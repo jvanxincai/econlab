@@ -39,12 +39,39 @@ _BLOCK_RE = re.compile(
 )
 
 
+# 结构骨架行：标题与文档级命令，整行保护，绝不交给 LLM 改写。
+# 教训：只保护 \section 不够——节内的 \subsection{样本}、\subsection{描述性统计}
+# 这类小节标题，以及属于上一节末尾的 \appendix，都会被模型当成噪音改掉或删掉，
+# 论文的规范骨架（章节层级、附录编号）因此被破坏。
+_STRUCT_LINE_RE = re.compile(
+    r"^[ \t]*\\(?:subsection|subsubsection|paragraph|appendix"
+    r"|newpage|clearpage|tableofcontents)\b[^\n]*$",
+    re.M,
+)
+
+# 未被 _BLOCK_RE 整块覆盖的环境起止行（如 description/quote/center/minipage）。
+_ENV_LINE_RE = re.compile(
+    r"^[ \t]*\\(?:begin|end)\{(?!(?:figure|table|equation|align|verbatim"
+    r"|itemize|tabular|thebibliography)\})[a-zA-Z*]+\}[^\n]*$",
+    re.M,
+)
+
+
 def split_sections(tex: str) -> dict[str, tuple[int, int]]:
-    r"""返回 {节名: (start, end)}，end 是下一节 \section 起点或文末。"""
+    r"""返回 {节名: (start, end)}，end 是下一节 \section 起点或文末。
+
+    紧随 ``\section{...}`` 的 ``\label{...}`` 属于标题而非正文，必须排除在
+    改写范围之外——否则它会孤零零落在下一节开头，模型会当成噪音删掉，
+    触发"锚点 \label 被删减"回退。
+    """
     marks = list(re.finditer(r"\\section\{([^}]*)\}", tex))
     out: dict[str, tuple[int, int]] = {}
     for i, m in enumerate(marks):
         start = m.end()  # 从 \section{X} 之后开始（保留节标题本身不动）
+        # 跳过紧随其后的 \label{...}（节标签属于标题骨架）
+        lm = re.match(r"\s*\\label\{[^}]*\}", tex[start:])
+        if lm:
+            start += lm.end()
         end = marks[i + 1].start() if i + 1 < len(marks) else len(tex)
         out[m.group(1)] = (start, end)
     return out
@@ -62,6 +89,10 @@ def mask_blocks(text: str) -> tuple[str, list[str]]:
     原文中**——实测它们被 mask 成行内占位符后，模型改写时更容易把标记当噪音
     删掉（引发"占位标记丢失"回退），而保留可见的命令时保真率更高。
     行内命令的丢失/凭空引用由 writer 的集合语义校验兜底。
+
+    除整块外，**标题骨架行**（\subsection、\appendix 等）也整行 mask：
+    标题属于论文规范而非可改写的散文，模型一旦看到就会"顺手优化"，
+    把「样本」改成「公式」、把 \appendix 删掉。
     """
     blocks: list[str] = []
 
@@ -69,7 +100,25 @@ def mask_blocks(text: str) -> tuple[str, list[str]]:
         blocks.append(m.group(0))
         return f"\n\n[[KEEP{len(blocks) - 1}]]\n\n"
 
-    return _BLOCK_RE.sub(_sub, text), blocks
+    masked = _BLOCK_RE.sub(_sub, text)
+    # 标题与环境行：整行替换成占位符（不含首尾换行，保持行结构）
+    def _line_sub(m: re.Match) -> str:
+        blocks.append(m.group(0))
+        return f"[[KEEP{len(blocks) - 1}]]"
+
+    masked = _STRUCT_LINE_RE.sub(_line_sub, masked)
+    masked = _ENV_LINE_RE.sub(_line_sub, masked)
+    # 按占位符在文本中的实际出现顺序重新编号，使「编号顺序 == 文本顺序」。
+    # 否则模型看到 KEEP0,KEEP1,KEEP3,KEEP4,KEEP2 这种乱序编号，
+    # 很容易在改写时误判顺序而触发不必要的"占位标记"回退。
+    ordered: list[str] = []
+
+    def _renum(m: re.Match) -> str:
+        ordered.append(blocks[int(m.group(1))])
+        return f"[[KEEP{len(ordered) - 1}]]"
+
+    masked = re.sub(r"\[\[KEEP(\d+)\]\]", _renum, masked)
+    return masked, ordered
 
 
 def unmask_blocks(text: str, blocks: list[str]) -> str:
