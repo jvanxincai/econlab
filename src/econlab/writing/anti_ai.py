@@ -104,6 +104,13 @@ _EVIDENCE_ANCHOR = re.compile(
     r"\d|表\s*~?\\?ref|图\s*~?\\?ref|第\s*[（(]?\s*\d|Table|Figure|系数|标准误|置信区间|p\s*[<>=]"
 )
 
+# 元话语主语：句子在谈论「结论/结果」这个对象，而不是提出新的经验主张。
+# 用 search 而非 match：这类句子常带前置状语（如「对于合成数据研究，结论表明……」）。
+_META_CLAIM_PREFIX = re.compile(
+    r"(?:结论|结果|估计结果|检验结果|实证结果)"
+    r"(?:表明|显示|意味着|支持|指向|印证)"
+)
+
 # 连续连接词堆叠：AI 喜欢一段话里每个句子都挂过渡词。
 _CONNECTIVE_STARTS = ("此外", "而且", "与此同时", "进一步", "并且", "另外", "同时", "因此", "然而")
 
@@ -143,6 +150,10 @@ def audit(text: str) -> dict[str, Any]:
         para_has_evidence = bool(_EVIDENCE_ANCHOR.search(p))
         for sentence in _sentences(p):
             sent_no += 1
+            # 元话语主语：「结论表明……」「本文的结果显示……」谈的是结论这一对象本身，
+            # 不是在正文里新提出一个经验主张，不该按无证据断言计分。
+            if _META_CLAIM_PREFIX.search(sentence):
+                continue
             hits = [w for w in CLAIM_EVIDENCE_WORDS if w in sentence]
             if hits and not _EVIDENCE_ANCHOR.search(sentence) and not para_has_evidence:
                 findings.append(_finding(

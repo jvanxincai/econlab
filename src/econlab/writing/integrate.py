@@ -127,6 +127,30 @@ def dedupe_itemize_significance(text: str) -> str:
     return "\n".join(fix_line(line) for line in text.splitlines())
 
 
+def strip_formulaic_openers(text: str) -> str:
+    r"""删掉句首的公式化过渡前缀：「综上，」「综上所述，」「由此可见，」等。
+
+    这些词不承载任何信息，只是把结论前的铺垫句连成模板腔。删掉之后
+    句子依然完整（「综上，基准结论对…是稳健的」→「基准结论对…是稳健的」），
+    因此可以在确定性层安全清理，不依赖模型是否听话——实测两遍 LLM 改写
+    都可能把模板原文的「综上，」原样留着。
+    """
+    openers = (
+        "综上所述，", "综上，", "总的来说，", "总而言之，", "由此可见，",
+        "总体而言，", "值得注意的是，", "需要指出的是，", "需要强调的是，",
+    )
+    out = []
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        indent = line[: len(line) - len(stripped)]
+        for opener in openers:
+            if stripped.startswith(opener):
+                stripped = stripped[len(opener):]
+                break
+        out.append(indent + stripped)
+    return "\n".join(out)
+
+
 def escape_bare_percent(text: str) -> str:
     r"""把叙述文字里的裸 ``%`` 转成 ``\%``，避免 LaTeX 把后半句当注释。
 
@@ -220,7 +244,9 @@ def enhance(
             tex = tex[:s] + "\n" + restored + "\n" + tex[e:]
             changed += 1
     # 裸 % 会把同一行后面的正文变成 LaTeX 注释；无论是否用 LLM 都要转义
-    tex = dedupe_itemize_significance(clean_empty_refs(escape_bare_percent(tex)))
+    tex = strip_formulaic_openers(
+        dedupe_itemize_significance(clean_empty_refs(escape_bare_percent(tex)))
+    )
     path.write_text(tex, encoding="utf-8")
 
     # 门禁：无论是否用 LLM 都跑，确保确定性模板本身也干净

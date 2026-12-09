@@ -15,7 +15,7 @@ from econlab.study import Study  # noqa: E402
 from econlab.writing import audit, format_findings, guard  # noqa: E402
 from econlab.writing.integrate import (  # noqa: E402
     clean_empty_refs, dedupe_itemize_significance, escape_bare_percent,
-    move_keywords_to_end,
+    move_keywords_to_end, strip_formulaic_openers,
 )
 from econlab.writing.writer import (  # noqa: E402
     STYLE_RULES, _numerically_present, _unit_violation,
@@ -124,3 +124,51 @@ def test_guard_reports_anti_ai_score(tmp_path):
     assert r["checks"]["anti_ai"] is False
     # 反 AI 发现是 medium，不阻塞论文构建（只报告、不误杀确定性模板）
     assert r["ok"] is True
+
+
+def test_strip_formulaic_openers_removes_transitions_only():
+    """句首的公式化过渡词必须被去掉，句子内容一字不动。"""
+    src = (
+        "综上，基准结论对极端值处理是稳健的。\n"
+        "由此可见，机制渠道承担了总效应的 26.5%。\n"
+        "值得注意的是，滞后一期系数方向与基准相反。\n"
+        "普通句子不应被改动。\n"
+    )
+    out = strip_formulaic_openers(src)
+    assert "综上，" not in out
+    assert "由此可见，" not in out
+    assert "值得注意的是，" not in out
+    # 数字与结论内容完整保留
+    assert "26.5%" in out
+    assert "滞后一期系数方向与基准相反" in out
+    assert "普通句子不应被改动。" in out
+
+
+def test_strip_formulaic_openers_keeps_mid_sentence_words():
+    """只在句首生效，正文中出现的「综上」不能被误删。"""
+    src = "该结论与前文综述的内容综上来看是一致的。"
+    assert strip_formulaic_openers(src) == src
+
+
+def test_strip_formulaic_openers_removes_transitions_only():
+    """句首的公式化过渡词必须被去掉，句子内容一字不动。"""
+    src = (
+        "综上，基准结论对极端值处理是稳健的。\n"
+        "由此可见，机制渠道承担了总效应的 26.5%。\n"
+        "值得注意的是，滞后一期系数方向与基准相反。\n"
+        "普通句子不应被改动。\n"
+    )
+    out = strip_formulaic_openers(src)
+    assert "综上，" not in out
+    assert "由此可见，" not in out
+    assert "值得注意的是，" not in out
+    # 数字与结论内容完整保留
+    assert "26.5%" in out
+    assert "滞后一期系数方向与基准相反" in out
+    assert "普通句子不应被改动。" in out
+
+
+def test_strip_formulaic_openers_keeps_mid_sentence_words():
+    """只在句首生效，正文中出现的「综上」不能被误删。"""
+    src = "该结论与前文综述的内容综上来看是一致的。"
+    assert strip_formulaic_openers(src) == src
