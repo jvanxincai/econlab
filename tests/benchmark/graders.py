@@ -256,17 +256,46 @@ def numeric_exact(case: dict, art: Artifacts) -> Grade:
     return Grade("numeric_exactness", score, {"checks": checks, "expected": values, "tolerance": tol})
 
 
+def _with_thousands(num: str) -> str:
+    """给整数加千分位：25000 -> 25,000（论文正文的常见写法）。"""
+    if not num.isdigit() or len(num) <= 3:
+        return num
+    head, tail = num[:-3], num[-3:]
+    return f"{int(head):,},{tail}"
+
+
+def _fmt_num(v: Any) -> str:
+    """把数值格式成论文里的呈现形态。
+
+    整数（样本量 N 这类）写成不带小数点的整数形态——正文写 25000 / 25,000，
+    不会写 25000.000；系数、标准误才按 3 位小数。
+    """
+    f = float(v)
+    if f.is_integer() and abs(f) >= 1000:
+        return str(int(f))
+    return f"{f:.3f}"
+
+
 def claim_traceability(case: dict, art: Artifacts) -> Grade:
     """预期答案里的数字必须同时出现在结果 JSON 与生成的正文/表格里。
 
     支撑集 = 全部 result_ids 中对应分块行的数值字段 + 文件顶层 n，
     因此多跳 case（如中介 a×b 勾稽 T6s）能拿到跨文件的联合支撑。
+
+    text 族的 ``answer`` 是占位说明（如"符合期刊体例的…正文，数字与结果 JSON
+    一致"），正则抽不出任何数字。这类 case 的真实期望数字记在 ``values``
+    里，必须从那里取；否则该指标恒为 0，把所有 text 族正例的 case_score
+    一起压到门槛以下，与生成层质量无关。
     """
     exp = case.get("expected") or {}
     answer = str(exp.get("answer") or "")
     specs = exp.get("result_ids") or []
     terms = exp.get("term_ids") or []
     numbers = NUM_ANY.findall(answer)
+    if not numbers:
+        # 占位 answer：退回 expected.values 里的数值（按论文呈现粒度取 3 位）
+        values = exp.get("values") or {}
+        numbers = [_fmt_num(v) for v in values.values() if _is_num(v)]
     if not numbers:
         return Grade("claim_traceability", 0.0, {"reason": "预期答案没有可追溯数字"})
     support_vals: list[float] = []
@@ -282,7 +311,10 @@ def claim_traceability(case: dict, art: Artifacts) -> Grade:
         n_val = raw.get("n")
         if _is_num(n_val):
             support_vals.append(float(n_val))
+    # 支撑集同时保留 3 位小数形态与整数形态（样本量 N=25000 不是 25000.000）
     support3 = {f"{abs(v):.3f}" for v in support_vals} | {f"{float(v):.3f}" for v in support_vals}
+    support3 |= {_fmt_num(v) for v in support_vals}
+    support3 |= {_fmt_num(-abs(v)) for v in support_vals}
     # 论文呈现粒度容忍：正文/表格可能写 2 位（t=74.26）或 4 位（0.0607），
     # 与结果 JSON 的 3 位形态（74.261 / 0.061）是同一个数字的不同舍入
     prose_nums = [float(x) for x in re.findall(r"\d+\.\d+", art.all_text)]
@@ -291,6 +323,7 @@ def claim_traceability(case: dict, art: Artifacts) -> Grade:
     for num in numbers:
         # 正则只取数字部分，负号要单独试；表格里写的是 -0.138，JSON 里是 -0.1379224325
         in_prose = (num in art.all_text or f"-{num}" in art.all_text
+                    or _with_thousands(num) in art.all_text
                     or any(abs(p - float(num)) < 0.0015 for p in prose_nums))
         in_result = num in support3
         found[num] = in_prose and in_result
