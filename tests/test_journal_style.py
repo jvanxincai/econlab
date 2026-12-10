@@ -107,6 +107,106 @@ def test_literature_review_uses_topic_blocks_not_method_stages():
     assert "可复核" not in s and "可核查" not in s and "外部核对" not in s
 
 
+def test_data_section_uses_academic_not_engineering_voice():
+    """数据章按四步链：样本来源 → 变量定义口径 → 描述统计逐项解读 → 综上收束。
+
+    不得出现 panel_info.json 这类工程自述，也不得用「低级」等口语评价。
+    """
+    s = _src(mg._sec_data)
+    assert "样本" in s and "变量定义" in s and "描述性统计" in s
+    assert "panel_info" not in s, "数据章残留工程自述"
+    assert "低级" not in s, "数据章出现口语化评价"
+    assert "综上" in s, "描述统计缺综上收束"
+
+
+def test_conclusion_numbering_follows_reference():
+    """结论按参考范文体例：研究发现「一是/二是」→ 政策含义「其一/其二/其三」。
+
+    政策建议不得用「重要考量因素」这类无证据支撑的定性标签（已被 AI 词表拦截）。
+    """
+    s = _src(mg._sec_conclusion)
+    assert "研究结论" in s
+    # 三大块各自成节，架构清晰
+    import re as _re
+    subs = _re.findall(r"subsection\{+\s*(研究发现|政策含义|研究局限)", s)
+    for sub in ("研究发现", "政策含义", "研究局限"):
+        assert sub in subs, f"结论章缺小节：{sub}"
+    assert "'一二三四五六'[i]}是" in s or "是{t}" in s, "研究发现缺一是/二是编号"
+    assert "其一" in s and "其二" in s, "政策建议缺其一/其二编号"
+    assert "重要考量因素" not in s, "政策建议含无证据的定性标签"
+
+
+def test_empirical_sections_echo_hypotheses():
+    """机制/DID/异质/稳健四节须回指理论章假说，保持「提出→检验」线索贯通。
+
+    范本每节都回指（H1再次印证/H2得以验证/H3得到验证），旧版只有理论章提出假说、
+    基准结果回指H1，后四节全部断线。此测试锁住四条回指。
+    """
+    echo_for = {
+        mg._sec_mech: "H3",
+        mg._sec_did: "H4",
+        mg._sec_het: "H2",
+        mg._sec_robust: "H1",
+    }
+    for fn, hypo in echo_for.items():
+        s = _src(fn)
+        assert hypo in s, f"{fn.__name__} 缺对 {hypo} 的回指"
+
+
+def test_results_echo_hypothesis_without_causal_overreach():
+    """基准结果须回指理论章 H1，但用「方向性一致」而非「验证」以免因果越界。"""
+    s = _src(mg._sec_results)
+    assert "研究假说H1" in s, "基准结果缺假说回指"
+    assert "方向性" in s, "假说回指未保持条件相关的审慎口径"
+
+
+def test_strategy_explains_every_symbol():
+    """实证策略按三步链：承接理论章 → 方程 → 逐符号解释（i/t/常数项/系数/误差项）。"""
+    s = _src(mg._sec_strategy)
+    assert "根据前述理论分析" in s, "估计式缺对理论章的承接"
+    for sym in ("下标 $i$", "常数项", "待估参数", "随机扰动项"):
+        assert sym in s, f"估计式缺符号解释：{sym}"
+
+
+def test_theory_section_has_fine_grained_architecture():
+    """理论分析按参考范文的细架构：每条假说独立成节，内部三层推进。
+
+    第一层主题句 → 第二层「一是/二是」分层机制 → 第三层小结+假说收束。
+    旧版把「一句机制+一句假说」压成一段，内部逻辑不清；此测试锁住细架构。
+    """
+    s = _src(mg._sec_theory)
+    assert "理论分析与研究假设" in s
+    # 四条假说各自独立成小节
+    for sub in ("核心概念与主效应", "异质性的来源", "传导渠道", "外生冲击下的补充检验"):
+        assert f"subsection{{{sub}}}" in s, f"缺小节：{sub}"
+    # 分层展开标记：一是/二是 + 一方面/另一方面
+    assert "一是" in s and "二是" in s
+    assert "一方面" in s and "另一方面" in s
+    # 每层都以「据此」收束为假说
+    assert s.count("据此，本文提出研究假说H") >= 4
+    # 四类假说齐全，异质性读 t3（_plan.json 真实字段）
+    for marker in ("H1", "H2", "H3", "H4"):
+        assert marker in s, f"理论章缺假说 {marker}"
+    assert "系数为" not in s  # 假说不得内嵌具体系数，那是实证章的事
+    assert 'p.plan.get("t3")' in s
+    # 章节指令须明确「不许压成一段」的架构要求
+    from econlab.writing.writer import SECTION_INSTRUCTIONS
+
+    instr = SECTION_INSTRUCTIONS["理论分析与研究假设"]
+    assert "独立成小节" in instr and "不许压成一段" in instr
+
+
+def test_theory_section_is_assembled_before_data():
+    """理论章必须接在文献述评之后、数据与变量之前（与参考范文第三章位置一致）。"""
+    import inspect
+
+    src = inspect.getsource(mg.compose_generic)
+    theory_at = src.find("_sec_theory(p)")
+    lit_at = src.find("_sec_literature(p),")
+    data_at = src.find("_sec_data(p),")
+    assert lit_at < theory_at < data_at, "理论章的组装位置不对"
+
+
 def test_literature_review_cites_are_all_in_bibliography():
     r"""文献述评的 \cite 键必须都能在 REFERENCES 的 bibitem 里找到。"""
     import re

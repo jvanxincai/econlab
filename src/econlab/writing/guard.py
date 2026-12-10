@@ -16,7 +16,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .anti_ai import audit as audit_ai_tells
+from .anti_ai import audit as audit_ai_tells, score_from_findings
 from .contracts import (
     BANNED_PHRASES,
     CLAIM_STRENGTH,
@@ -51,6 +51,12 @@ def _strip_tex(text: str) -> str:
     text = text.replace("{", " ").replace("}", " ").replace("$", " ")
     text = re.sub(r"\s+", " ", text)
     return text
+
+
+def _theory_section_text(tex: str) -> str:
+    """切出「理论分析与研究假设」一节的正文（到下一个 \\section 为止）。"""
+    m = re.search(r"\\section\{理论分析与研究假设\}(.*?)(?=\\section\{|\\end\{document\})", tex, re.S)
+    return m.group(1) if m else ""
 
 
 def check_placeholders(text: str) -> list[dict]:
@@ -120,6 +126,22 @@ def check_citations(text: str, *, require_cite: bool = True) -> list[dict]:
         dangling = sorted(cite_keys - bib_keys)
         if dangling:
             found.append(_finding("citations", SEV_HIGH, f"\\cite 引用了不存在的文献键：{dangling[:5]}"))
+    # 中文占位式/虚构作者年份引用（如「（作者A，年份）」「（某某，20XX年）」）。
+    # 这类串是改写层为满足「已有文献做了什么」而凭空注入的硬伤，直接暴露在 PDF 里，
+    # 上面的英文作者正则与字面占位符词表都覆盖不到，必须单独拦截。
+    fake_cn = re.findall(
+        r"[（(][^）)]{0,24}?(?:作者\s*[A-ZＡ-Ｚ]|某某一?|某某某|[A-ZＡ-Ｚ]\s*某)"
+        r"[^）)]{0,24}?[，,]?\s*(?:年份|20XX年|\d{4}年)[^）)]*[）)]",
+        text,
+    )
+    # 更宽的一网：即便不在括号里，「作者A，年份 / 作者，20XX年」也应拦截
+    fake_cn += re.findall(r"(?:作者\s*[A-ZＡ-Ｚ]|某某一?)[，,、]?\s*(?:年份|20XX年)", text)
+    if fake_cn:
+        found.append(_finding(
+            "citations", SEV_HIGH,
+            f"正文有 {len(fake_cn)} 处占位式/虚构的作者年份引用，须改为「既有研究」泛指或删除",
+            "、".join(fake_cn[:5]),
+        ))
     return found
 
 
@@ -203,7 +225,21 @@ def guard(
     # 反 AI 腔审计（移植自 academic-humanizer / econ-writing-skill）：
     # 全部为 medium，不阻塞构建，但必须出现在报告里供改写层复审与用户核查。
     ai_report = audit_ai_tells(main_tex)
-    findings += ai_report["findings"]
+    # 理论章按体裁是无数字的定性推演（前景文第三章也是纯机制文字+假说），
+    # 「主张必须有数字锚点」的规则对它系统性误伤。按章节结构过滤掉理论章内的
+    # claim_evidence，而保留其它章节的同类检查——这样不依赖改写层的句子位置。
+    theory_text = re.sub(r"\s+", "", _theory_section_text(main_tex))
+    def _in_theory(evidence: str) -> bool:
+        if not theory_text or not evidence:
+            return False
+        # evidence 是句子截断，取前 24 个非空白字符做子串匹配，容忍改写层的空格差异
+        probe = re.sub(r"\s+", "", evidence)[:24]
+        return len(probe) >= 12 and probe in theory_text
+    ai_findings = [
+        f for f in ai_report["findings"]
+        if not (f["check"] == "claim_evidence" and _in_theory(f["evidence"]))
+    ]
+    findings += ai_findings
     is_truth_benchmark = bool(getattr(study, "has_truth", False))
     findings += check_demo_banner(main_tex, policy, is_truth_benchmark=is_truth_benchmark)
     if literature_tex:
@@ -223,7 +259,7 @@ def guard(
             "anti_ai": not any(f["check"] == "ai_tell" for f in findings),
             "claim_evidence": not any(f["check"] == "claim_evidence" for f in findings),
         },
-        "ai_tell_score": ai_report["score"],
+        "ai_tell_score": score_from_findings(ai_findings),
         "counts": {"high": high, "medium": sum(1 for f in findings if f["severity"] == SEV_MED),
                    "low": sum(1 for f in findings if f["severity"] == SEV_LOW)},
         "findings": findings,

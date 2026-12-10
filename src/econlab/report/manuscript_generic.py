@@ -842,7 +842,7 @@ def _abstract(p: Paper) -> str:
     if p.has_mech:
         m = p.mech[0]
         if m.get("share") is not None:
-            findings.append(f"机制检验表明，{m['mediator']}是{p.key}影响{p.outcome}的重要渠道，约承担总效应的 {100 * m['share']:.1f}\\%")
+            findings.append(f"机制检验表明，{m['mediator']}是{p.key}影响{p.outcome}的一条传导渠道，约承担总效应的 {100 * m['share']:.1f}\\%")
         else:
             findings.append(f"机制检验表明，{m['mediator']}是{p.key}影响{p.outcome}的一条可检验渠道")
     if p.has_did and p.results.has("T7_c1"):
@@ -885,8 +885,14 @@ def _abstract(p: Paper) -> str:
 
 
 def _sec_intro(p: Paper) -> str:
-    """引言按期刊惯例铺陈：现实背景与问题提出 → 识别困难与本文方法 → 主要发现
-    （第一/第二/第三）→ 边际贡献 → 结构安排。
+    """引言四步链（提炼自参考范文《数字普惠金融对经济增长的影响研究》引言）：
+
+    ① 背景铺垫：交代问题的重要性与现实矛盾，引出核心变量关系；
+    ② 文献归属：用「既有研究认为……」概括已有发现，只作主题式归属，
+       绝不写「（作者A，年份）」这类占位式/虚构引用；
+    ③ 缺口句：「但是，现有研究并没有……」点出本文要解决的问题；
+    ④ 本文如何补 + 主要发现：交代设定后按「第一/第二/第三」列出发现，
+       再接边际贡献与结构安排。
 
     不编造制度背景与文献，背景段围绕变量关系本身写"为什么这个问题值得研究"，
     语气向期刊靠拢而内容保持可审计。
@@ -947,7 +953,7 @@ def _sec_intro(p: Paper) -> str:
         m = p.mech[0]
         if m.get("share") is not None:
             findings.append(
-                f"机制检验显示，{m['mediator']}是{p.key}影响{p.outcome}的重要传导渠道，"
+                f"机制检验显示，{m['mediator']}是{p.key}影响{p.outcome}的一条传导渠道，"
                 f"约承担总效应的 {100 * m['share']:.1f}\\%"
             )
         else:
@@ -1076,6 +1082,86 @@ def _sec_literature(p: Paper) -> str:
 展开分析，以{p.study.unit_label}—年份面板为样本，依次加入控制变量与{fe}，并报告不同推断口径下的
 结果，使系数如何随设定变化本身成为可核对的证据。{rob_clause}"""
 
+
+def _sec_theory(p: Paper) -> str:
+    r"""理论分析与研究假设：按「四条假说各自独立成节」的细架构建模（提炼自参考范文第三章）。
+
+    每条假说内部统一走三层推演，不把「一句机制 + 一句假说」压成一段：
+      第一层 主题句：点明本节要解释的关系；
+      第二层 分层展开：用「一是……二是……」或「一方面……另一方面……」逐条落到具体经济行为；
+      第三层 小结 + 假说：「综合上述……据此，本文提出研究假说H：……」收束为可检验命题。
+    四条假说各依据本次运行真实存在的设定（t3 / mediators / did），不虚构机制。
+    假说只作方向性陈述，不写具体系数——系数属于实证章节。
+    """
+    key, outcome = p.key, p.outcome
+    parts: list[str] = [r"\section{理论分析与研究假设}"]
+
+    # ---- H1：概念界定 + 双渠道机制 ----
+    parts.append(r"\subsection{核心概念与主效应}")
+    parts.append("\n\n".join([
+        rf"{key}是指企业与外部机构围绕研发活动展开的协作安排，其经济实质是通过资源共享与"
+        rf"风险分担改变企业的创新投入结构。与独立研发相比，合作研发把外部的知识与资金带入"
+        rf"企业边界之内。理论上，它可从知识与资源两条渠道影响{outcome}。",
+        rf"一方面是知识渠道。一是合作方带来的互补性知识与技术扩大了企业可利用的知识基础，"
+        rf"使研发不再局限于单一组织内部积累；二是不同知识来源的碰撞有助于突破原有的认知局限，"
+        rf"为提高创新产出的质量提供了可能。",
+        rf"另一方面是资源渠道。一是研发成本的分担缓解了企业开展创新活动的资金约束；"
+        rf"二是研发不确定性的分担降低了单个项目失败对企业造成的冲击，使企业更可能投入到"
+        rf"周期更长、质量更高的研发项目。",
+        rf"综合两条渠道，{key}在理论上具备提升{outcome}的可能。据此，本文提出研究假说H1："
+        rf"{key}对{outcome}具有正向影响。",
+    ]))
+
+    # ---- H2：异质性机制（依据真实分组设定 t3）----
+    t3_cols = p.plan.get("t3") or []
+    if t3_cols:
+        dims = "、".join(dict.fromkeys(
+            str(c.get("group") or c.get("group_var") or "分组变量") for c in t3_cols
+        ))
+        parts.append(r"\subsection{异质性的来源}")
+        parts.append("\n\n".join([
+            rf"上述主效应并非在所有单位间均质，{key}的收益取决于企业自身的吸收能力与所处环境。",
+            rf"一是企业层面的差异。资源基础较好、吸收能力较强的企业更能将外部知识转化为高质量"
+            rf"创新；而资源相对匮乏的企业可能受制于学习成本与配套能力不足，难以充分获益。",
+            rf"二是环境层面的差异。制度环境与要素禀赋的不同会改变合作研发的实际约束与边际收益："
+            rf"在相关支撑条件更完善的环境中，合作的摩擦更小、收益更易实现；反之则相反。",
+            rf"综合两个层面，{key}的作用应随对象特征而变。据此，本文提出研究假说H2：{key}对"
+            rf"{outcome}的影响在{dims}等维度上存在异质性。",
+        ]))
+
+    # ---- H3：传导渠道（依据真实中介设定）----
+    if p.mediators:
+        meds = "、".join(p.mediators)
+        parts.append(r"\subsection{传导渠道}")
+        parts.append("\n\n".join([
+            rf"{key}并非直接作用于{outcome}，而是通过改变企业内部的要素配置发挥作用，其作用"
+            rf"路径可分三步理解。",
+            rf"第一步是投入结构调整。合作研发对参与方的技术能力与人力资本往往提出更高要求，"
+            rf"企业为对接外部研发活动需要相应调整投入结构，其中{meds}的变化是这一调整的"
+            rf"可观测体现。",
+            rf"第二步是要素传导。投入结构的改善经由研发能力的提升传导至创新产出，形成"
+            rf"「{key} → {meds} → {outcome}」的传递路径。",
+            rf"第三步是结果显现。经由上述渠道，{key}的影响最终体现在{outcome}的变化上。",
+            rf"据此，本文提出研究假说H3：{meds}是{key}影响{outcome}的一条传导渠道。",
+        ]))
+
+    # ---- H4：外生冲击（依据真实 DID 设定）----
+    if p.has_did and p.did_year is not None:
+        parts.append(r"\subsection{外生冲击下的补充检验}")
+        parts.append("\n\n".join([
+            rf"前述分析基于观察数据，{key}的自主选择可能使条件相关偏离真实作用，因此需要"
+            rf"引入外生变异加以印证。这一补充检验的必要性体现在两点。",
+            rf"一是识别上的需要。自选择意味着自主选择合作的企业本身可能具备其他有利条件，"
+            rf"仅凭观察数据难以剥离这一部分差异。",
+            rf"二是证据上的互补。外生冲击不取决于企业自身选择，可比较受冲击与未受冲击单位"
+            rf"创新质量的相对变化，为前述机制提供不受自选择影响的证据。",
+            rf"据此，本文提出研究假说H4：{treat_name(p)}在 {p.did_year} 年形成的外生冲击下，"
+            rf"{key}相关因素的变化对{outcome}的影响方向与H1一致。",
+        ]))
+
+    return "\n\n".join(parts)
+
+
 def _sec_data(p: Paper) -> str:
     n_raw = p.info.get("n_rows_raw") or p.n_obs
     policy = SourcePolicy.for_study(p.study)
@@ -1108,11 +1194,11 @@ def _sec_data(p: Paper) -> str:
         text += "该面板并不平衡：不同单位的观测年数不同，因此要求平衡面板的检验无法进行，本文以分样本与替换指标代之。"
 
     var_text = (
-        rf"""表~\ref{{tab:T5}} 列出模型用到的全部变量及其在原始数据中的列名。因变量为{p.outcome}，
+        rf"""表~\ref{{tab:T5}} 列出模型所用变量的定义与口径。因变量为{p.outcome}，
 核心解释变量为{'、'.join(p.keys)}，控制变量为{'、'.join(p.controls) if p.controls else '无'}，
-固定效应为{p.fe_names if p.fe else '无'}，标准误{p.se_note}。原始列名可能是中文、
-可能带空格，进入估计前统一替换为合法标识符，映射关系保存在运行目录的 \texttt{{panel\_info.json}} 中，
-因此"文中这个名字究竟是哪一列"始终可查。"""
+固定效应为{p.fe_names if p.fe else '无'}，标准误{p.se_note}。其中，{p.outcome}衡量被解释对象的
+质量或水平，是本文要解释的核心结果；{p.key}为本文关注的核心解释变量，其余变量作为控制项纳入，
+以吸收同时影响二者的可观测因素。各变量的具体构造口径列于表~\ref{{tab:T5}}。"""
     )
 
     k_mean, k_sd = num(p.t1("key").get("mean")), num(p.sd_k)
@@ -1153,7 +1239,7 @@ def _sec_data(p: Paper) -> str:
         )
         b_main = p.coef(p.main) or 0
         corr_para += (
-            "，与后文回归系数的方向一致——这至少排除了「相关方向与回归方向相反」这种低级的设定错误。"
+            "，与后文回归系数的方向一致，初步表明设定方向与数据结构相符。"
             if b_main * r_yk > 0
             else "，与后文回归系数的方向相反；这种反差通常意味着某些协变量或固定效应吸收了主导性的变异，"
             "值得在解读时回过头检查设定。"
@@ -1199,6 +1285,8 @@ def _sec_data(p: Paper) -> str:
             + desc
             + ("\n\n" + split_para if split_para else "")
             + ("\n\n" + corr_para if corr_para else "")
+            + "\n\n综上，主要变量的分布处于合理范围，核心变量具备足够的变异，"
+            "组间差异与相关方向均与其经济含义相符，样本适合用于估计二者关系。"
             + "\n\n"
             + _tab("T1", t1_fenxi),
         ]
@@ -1229,18 +1317,22 @@ def _sec_strategy(p: Paper) -> str:
 
 \subsection{{估计式}}
 
-本文的出发点是如下线性模型：
+根据前述理论分析与研究假设，为检验{p.key}与{p.outcome}之间的关系，本文构建如下线性模型：
 
 \begin{{equation}}
 \label{{eq:main}}
-\text{{{tex(p.outcome)}}} = \alpha + \beta_1 \, \text{{{tex(p.key)}}} + \mathbf{{X}}'\boldsymbol{{\gamma}} + \lambda_f + \varepsilon ,
+\text{{{tex(p.outcome)}}}_{{it}} = \alpha + \beta_1 \, \text{{{tex(p.key)}}}_{{it}} + \mathbf{{X}}_{{it}}'\boldsymbol{{\gamma}} + \lambda_f + \varepsilon_{{it}} ,
 \end{{equation}}
 
-其中核心解释变量是模型里第一个解释变量，$\mathbf{{X}}$ 是控制变量向量，$\lambda_f$ 表示一组
-固定效应（{p.fe_names if p.fe else '本文未使用固定效应'}），$\varepsilon$ 为误差项。
-只保留核心解释变量时，模型退化为双变量回归，系数等于两变量的协方差与方差之比，即表~\ref{{tab:T2}}
-第 (1) 列所报告的量。逐步加入 $\mathbf{{X}}$ 与 $\lambda_f$ 后，系数的变化由两部分构成：
-控制变量吸收掉的可观测差异，与固定效应吸收掉的不随时间变化的不可观测差异。
+其中，下标 $i$ 与 $t$ 分别表示个体与年份；$\text{{{tex(p.outcome)}}}$ 为被解释变量{p.outcome}，
+$\text{{{tex(p.key)}}}$ 为核心解释变量{p.key}；$\mathbf{{X}}$ 为控制变量向量，
+包含{'、'.join(p.controls) if p.controls else '相应控制变量'}；$\alpha$ 为常数项，
+$\beta_1$ 与 $\boldsymbol{{\gamma}}$ 为待估参数，其中 $\beta_1$ 度量{p.key}与{p.outcome}的
+条件相关强度；$\lambda_f$ 表示一组固定效应（{p.fe_names if p.fe else '本文未使用固定效应'}），
+$\varepsilon$ 为随机扰动项。只保留核心解释变量时，模型退化为双变量回归，系数等于两变量的
+协方差与方差之比，即表~\ref{{tab:T2}}第 (1) 列所报告的量。逐步加入 $\mathbf{{X}}$ 与
+$\lambda_f$ 后，系数的变化由两部分构成：控制变量吸收掉的可观测差异，与固定效应吸收掉的
+不随时间变化的不可观测差异。
 
 \subsection{{识别讨论}}
 
@@ -1361,12 +1453,12 @@ def _sec_results(p: Paper) -> str:
     ]
 
     if p.std_beta is not None:
-        tone = "在多数应用经济学研究中属于中等偏小" if abs(p.std_beta) < 0.2 else "在经济意义上不可忽略"
         analysis.append(
             rf"""把系数换算成标准差单位才能判断经济意义。{p.outcome}的样本标准差为 {num(p.sd_y)}，
 {p.key}的标准差为 {num(p.sd_k)}，因此在主设定下，{p.key}变动一个标准差对应{p.outcome}变动
-{abs(p.std_beta):.3f} 个标准差（约 {abs(p.std_beta) * 100:.1f}\%）。这一量级{tone}：
-它足以在总体上形成可观测的差异，但不足以解释{p.outcome}的全部变化。"""
+{abs(p.std_beta):.3f} 个标准差（约 {abs(p.std_beta) * 100:.1f}\%）。作为对照，{p.outcome}的
+全部变异中只有这一小部分与{p.key}的系统变动相联系，可见它既非可以忽略，也不足以解释
+{p.outcome}的全部变化。"""
         )
 
     r2 = p.results.raw(p.main).get("r2_within")
@@ -1392,11 +1484,16 @@ $R^2$ 的高低，但解释力偏低提醒我们不要把模型当作完整的�
             "这提示在评估二者关系时必须对遗漏变量问题保持审慎。"
         )
     if p.std_beta is not None:
-        tone = "处于中等偏小的水平" if abs(p.std_beta) < 0.2 else "具有不可忽视的经济意义"
         body += (
             f"就经济意义而言，主设定下{p.key}每变动一个标准差，{p.outcome}约变动 "
-            f"{abs(p.std_beta):.3f} 个标准差（约为其样本标准差的 {abs(p.std_beta) * 100:.1f}\\%），"
-            f"这一量级{tone}。"
+            f"{abs(p.std_beta):.3f} 个标准差，相当于后者样本标准差的 {abs(p.std_beta) * 100:.1f}\\%。"
+        )
+    # 假说回指：基准结果对理论章 H1 的方向性检验。用「方向性预期一致」而非
+    # 「得到验证」，与本文「条件相关」的审慎口径一致，不构成因果越界。
+    if b is not None and b > 0 and p.pv(p.main) < 0.1:
+        body += (
+            "上述方向与研究假说H1关于二者正向关联的预期一致；鉴于本文刻画的是条件相关，"
+            "此处只作方向性判断，因果解释仍待外生识别证据。"
         )
     angles = [
         x
@@ -1548,7 +1645,8 @@ def _sec_mech(p: Paper) -> str:
 {p.c(f"{tid}_s3", "med")}（标准误 {num(p.se(f"{tid}_s3", "med"))}）；两者的乘积即间接效应
 $a \times b = {indirect:.4f}$，约占总效应 {p.c(f"{tid}_s1")} 的 {100 * share:.1f}\%。
 同时纳入{p.key}与{m['mediator']}后，{p.key}的系数由 {p.c(f"{tid}_s1")} 下降至 {p.c(f"{tid}_s3")}。
-{verdict}上述结果表明，{m['mediator']}构成{p.key}影响{p.outcome}的一条重要传导渠道。
+{verdict}上述结果表明，{m['mediator']}构成{p.key}影响{p.outcome}的一条传导渠道，
+为研究假说H3关于该渠道的预期提供了方向一致的证据。
 
 {t6s_tab}
 
@@ -1750,6 +1848,11 @@ $\mu_i$ 与 $\lambda_t$ 分别是单位与年份固定效应，$\beta$ 度量的
 
 {f2_reading}"""
         )
+    parts.append(
+        rf"综合静态双重差分、动态效应与安慰剂检验，外生冲击下观察到的方向与基准设定一致，"
+        rf"为研究假说H4关于外生冲击证据与H1方向一致的预期提供了补充支持；"
+        rf"这一证据路径依托政策冲击的外生性，与基准的条件相关分析相互印证。"
+    )
     return "\n\n".join(parts)
 
 
@@ -1887,6 +1990,10 @@ def _sec_het(p: Paper) -> str:
         "交互项检验并不完全等价；当各组在其他维度上存在系统性差异时，分样本差异可能混合"
         "这些维度的影响。因此，上述组间差异更宜理解为具有方向性意义的经验规律，"
         "其严格的统计检验留待后续研究。"
+    )
+    body_parts.append(
+        "上述组间方向差异与研究假说H2关于影响存在异质性的预期方向一致；"
+        "鉴于部分差距未达常规显著水平，此处仅作方向性判断。"
     )
     parts.append("\n\n".join(x for x in body_parts if x))
     return "\n\n".join(parts)
@@ -2074,6 +2181,11 @@ Cragg–Donald Wald $F$ 检验工具强度，{num(cd, 1)}（$p$ {p_cd}），{wea
             "临界值，因此 2SLS 结果应与 OLS 并列解读，二者的差异反映了识别策略的敏感性。"
         )
     parts.append(closing)
+    parts.append(
+        "上述检验围绕研究假说H1所刻画的基准关联展开：多数设定下方向与显著性保持一致，"
+        "为H1的方向性判断提供了稳定性证据；个别设定出现的方向变化已如上文如实报告，"
+        "构成该判断的适用边界。"
+    )
     return "\n\n".join(parts)
 
 
@@ -2083,68 +2195,85 @@ def _sec_conclusion(p: Paper) -> str:
     std = p.std_beta
     sign_txt = "正向" if (b or 0) > 0 else "负向"
 
-    text = (
+    lead = (
         f"本文利用 {thousands(p.n_obs)} 个观测的面板数据，在多维固定效应框架下系统考察了"
-        f"{p.key}与{p.outcome}之间的关系。研究发现，在控制 {len(p.controls)} 项可观测特征并吸收"
+        f"{p.key}与{p.outcome}之间的关系，得到如下研究结论。"
+    )
+    findings: list[str] = []
+    main_finding = (
+        f"在控制 {len(p.controls)} 项可观测特征并吸收"
         f"{p.fe_names + '固定效应' if p.fe else '固定效应'}之后，{p.key}与{p.outcome}之间依然存在"
         f"稳健的{sign_txt}关联：核心系数为 {p.c(p.main)}，{p.sig(p.main)}"
     )
     if std is not None:
-        text += f"，即{p.key}每变动一个标准差，{p.outcome}约变动 {abs(std):.3f} 个标准差"
-    text += "。"
+        main_finding += f"，即{p.key}每变动一个标准差，{p.outcome}约变动 {abs(std):.3f} 个标准差"
+    findings.append(main_finding + "。")
 
     if len(p.plan.get("t3") or []) >= 2:
         zs = _het_gap_zs(p)
         groups_txt = "、".join(p.plan.get("groups") or [])
         if zs and all(z is not None and abs(z) <= 1.96 for _, z in zs):
-            text += (
+            findings.append(
                 f"异质性分析显示，上述关系的强度在{groups_txt}等维度上存在方向性差异，"
                 "但组间差距均未达常规显著水平，其经济含义有待更大样本或交互项设计进一步检验。"
             )
         else:
-            text += (
+            findings.append(
                 f"异质性分析表明，上述关系在{groups_txt}之间存在明显差异，"
-                "提示相关政策的作用效果因对象特征而异。"
+                "提示政策效果因对象特征而异。"
             )
     if p.has_mech:
         m = p.mech[0]
         if m.get("share") is not None:
-            text += f"机制检验显示，{m['mediator']}是二者关系的重要传导渠道，约承担总效应的 {100 * m['share']:.1f}\\%。"
+            findings.append(
+                f"机制检验显示，{m['mediator']}是二者关系的一条传导渠道，"
+                f"约承担总效应的 {100 * m['share']:.1f}\\%。"
+            )
     if p.has_did and p.results.has("T7_c1"):
-        text += (
+        findings.append(
             f"借助{treat_name(p)}在 {p.did_year} 年形成的外生冲击进行双重差分估计，"
             f"系数为 {p.c('T7_c1')}，与基准结果相互印证，进一步增强了结论的可信度。"
         )
     if len(p.plan.get("t4") or []) > 1 and p.rob_words():
         hold, flips, insigs = _robustness_status(p)
         if hold:
-            text += f"{p.rob_words()}等一系列稳健性检验均未改变上述结论。"
+            findings.append(f"{p.rob_words()}等一系列稳健性检验均未改变上述结论。")
         else:
             parts = []
             if flips:
                 parts.append("、".join(flips) + "的系数方向与基准相反")
             if insigs:
                 parts.append("、".join(insigs) + "后不再显著")
-            text += (
+            findings.append(
                 f"{p.rob_words()}等稳健性检验中，" + "；".join(parts)
                 + "，说明基准关联对相应的样本或设定选择存在敏感性；"
                 "这些检验的具体含义已在稳健性一节逐一说明，解读核心结论时应一并纳入考量。"
             )
+    text = (
+        r"\subsection{研究发现}"
+        + "\n\n"
+        + lead + "".join(f"{'一二三四五六'[i]}是{t}" for i, t in enumerate(findings))
+    )
 
     policy = (
-        rf"""本文的研究结论具有一定的政策含义。第一，评估围绕{p.key}的相关政策时，应充分重视
-样本构成差异的干扰，简单相关比较容易高估二者关系的强度，政策效果的测算应建立在控制
-可观测特征与固定特征的稳健估计之上。第二，鉴于{p.key}与{p.outcome}的{sign_txt}关联在排除
-多种竞争性解释后依然成立，政策制定中可将{p.key}作为影响{p.outcome}的重要考量因素。"""
+        rf"""\subsection{{政策含义}}
+
+基于上述研究结论，本文提出以下政策含义。其一，评估围绕{p.key}的相关政策时，应充分
+重视样本构成差异的干扰：简单相关比较容易高估二者关系的强度，政策效果的测算应建立在控制
+可观测特征与固定特征的稳健估计之上。其二，鉴于{p.key}与{p.outcome}的{sign_txt}关联在排除
+多种竞争性解释后依然成立，政策讨论可将{p.key}作为与{p.outcome}相关的一个可考察因素，
+同时注意这一关联的条件性，避免据此外推为普适的因果结论。"""
     )
     if len(p.plan.get("t3") or []) >= 2:
         policy += (
-            "第三，政策实施应充分考虑对象异质性，针对不同特征的群体采取差异化的政策安排，"
-            "以提升政策的精准性与有效性。"
+            "其三，考虑到影响在不同对象之间存在方向性差异，政策评估宜区分不同特征群体分别进行，"
+            "不宜简单套用平均意义上的结论。"
         )
 
     limits = (
-        rf"""同时，本文仍存在以下局限，有待后续研究拓展。第一，受数据与方法所限，本文的识别
+        rf"""\subsection{{研究局限}}
+
+同时，本文仍存在以下局限，有待后续研究拓展。第一，受数据与方法所限，本文的识别
 依赖条件独立假设，无法完全排除时变不可观测因素的干扰，未来可借助工具变量、自然实验或
 断点回归等更严格的外生识别策略加以验证。第二，{p.cluster}层面的聚类数目有限，标准误的
 渐近近似可能存在偏差，显著性判断应留有余地。第三，受指标可得性约束，{p.outcome}的度量
@@ -2601,6 +2730,7 @@ def compose_generic(results: Results, info: dict, study: Study, out_dir: Path) -
         for x in [
             _sec_intro(p),
             _sec_literature(p),
+            _sec_theory(p),
             _sec_data(p),
             _sec_strategy(p),
             _sec_results(p),

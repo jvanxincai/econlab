@@ -83,6 +83,16 @@ def test_audit_accepts_evidence_bound_claim():
     assert not any(f["check"] == "claim_evidence" for f in r["findings"]), r["findings"]
 
 
+def test_theory_paragraph_exempt_from_claim_evidence():
+    """理论章是无数字的定性推演，不该被「主张必须有数字锚点」的规则误伤。"""
+    r = audit(
+        "合作研发对参与方的技术能力提出更高要求，企业为对接外部研发活动需要调整投入结构。"
+        "投入结构的改善经由研发能力的提升传导至创新产出。据此，本文提出研究假说H3："
+        "研发人员占比是一条传导渠道。"
+    )
+    assert not any(f["check"] == "claim_evidence" for f in r["findings"]), r["findings"]
+
+
 def test_format_findings_is_compact():
     # "综上所述"是合法段间连接，不再算 AI 痕迹；用两个真空洞表达触发多条 finding。
     r = audit("众所周知，这是一个重要的经验问题。")

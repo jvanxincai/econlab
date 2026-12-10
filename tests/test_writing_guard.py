@@ -58,6 +58,28 @@ def test_orphan_citation_is_caught(results_dir):
     assert any(f["check"] == "citations" for f in r["findings"])
 
 
+def test_fake_author_year_placeholder_is_caught(results_dir):
+    """引言里「（作者A，年份）」这类占位式引用必须被门禁拦下（现场硬伤回归）。"""
+    tex = _paper(
+        "现有文献从知识溢出角度探讨了合作关系（作者A，年份；作者B，年份），"
+        "并关注了调节作用（作者C，年份）。但是，现有研究并没有处理这一问题。"
+    )
+    r = guard(tex, results_dir, Study(data_source="synthetic"))
+    citations = [f for f in r["findings"] if f["check"] == "citations"]
+    assert citations and any(f["severity"] == "high" for f in citations), r["findings"]
+    assert not r["ok"]
+
+
+def test_legitimate_author_year_not_false_flagged(results_dir):
+    """真实的中文作者年份引用不应被误伤。"""
+    tex = _paper(
+        "刘斐然等（2023）利用联合专利申请刻画了产学研合作。"
+        "\\begin{thebibliography}{99}\\bibitem{liu2023} 刘斐然等 (2023). \\end{thebibliography}"
+    )
+    r = guard(tex, results_dir, Study(data_source="synthetic"))
+    assert not any("占位式" in f["message"] for f in r["findings"]), r["findings"]
+
+
 def test_causal_overreach_without_did(results_dir):
     tex = _paper("机制检验把约 63\\% 的总效应归因于劳动供给渠道。")
     r = guard(tex, results_dir, Study(data_source="synthetic"), plan={})

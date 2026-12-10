@@ -137,6 +137,11 @@ _WEIGHT = {
 }
 
 
+def score_from_findings(findings: list[dict]) -> int:
+    """按发现类型重算 0-100 的非 AI 腔分数（供上层过滤某些误伤后重算）。"""
+    return max(0, 100 - sum(_WEIGHT.get(f["check"], 4) for f in findings))
+
+
 def audit(text: str) -> dict[str, Any]:
     """返回 {"findings": [...], "score": 0-100, "counts": {...}}。
 
@@ -169,7 +174,11 @@ def audit(text: str) -> dict[str, Any]:
             if _META_CLAIM_PREFIX.search(sentence):
                 continue
             hits = [w for w in CLAIM_EVIDENCE_WORDS if w in sentence]
-            if hits and not _EVIDENCE_ANCHOR.search(sentence) and not para_has_evidence:
+            # 理论章的推演句按体裁本就不含数字（前景文第三章也是纯文字机制推演+假说），
+            # 用「主张必须有数字锚点」去卡它属于规则误伤——这类段落整段豁免。
+            is_theory = ("研究假说H" in paragraph or "据此，本文提出" in paragraph)
+            if (hits and not _EVIDENCE_ANCHOR.search(sentence)
+                    and not para_has_evidence and not is_theory):
                 findings.append(_finding(
                     "claim_evidence", "medium",
                     f"第 {sent_no} 句有断言词（{'、'.join(hits[:3])}）但该段没有数字/表/图锚点",
@@ -209,8 +218,7 @@ def audit(text: str) -> dict[str, Any]:
                 "插入短句；不要每段都用「首先/其次/最后」串联。",
             ))
 
-    penalty = sum(_WEIGHT.get(f["check"], 4) for f in findings)
-    score = max(0, 100 - penalty)
+    score = score_from_findings(findings)
     counts: dict[str, int] = {}
     for f in findings:
         counts[f["check"]] = counts.get(f["check"], 0) + 1
