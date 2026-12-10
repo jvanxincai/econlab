@@ -287,21 +287,7 @@ def test_strip_puffery_keeps_numbers_and_facts():
     src = (
         "合作研发与创新质量之间的关系，是理解相关经济现象与评估相关政策效果的重要经验问题。"
         "本文系统考察二者的关系，研发人员占比是合作研发影响创新质量的重要渠道，"
-        "约承担总效应的 26.5\%，系数为 0.252***。"
-    )
-    out = strip_puffery(src)
-    assert "重要经验问题" not in out and "系统考察" not in out
-    assert "影响创新质量的重要渠道" not in out
-    assert r"26.5\%" in out and "0.252***" in out
-    assert "研究问题" in out and "考察" in out
-
-
-def test_strip_puffery_keeps_numbers_and_facts():
-    """空话降调只换措辞，数字、变量名、论证结构必须原样保留。"""
-    src = (
-        "合作研发与创新质量之间的关系，是理解相关经济现象与评估相关政策效果的重要经验问题。"
-        "本文系统考察二者的关系，研发人员占比是合作研发影响创新质量的重要渠道，"
-        "约承担总效应的 26.5\%，系数为 0.252***。"
+        r"约承担总效应的 26.5\%，系数为 0.252***。"
     )
     out = strip_puffery(src)
     assert "重要经验问题" not in out and "系统考察" not in out
