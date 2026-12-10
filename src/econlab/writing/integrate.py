@@ -215,6 +215,49 @@ def escape_bare_percent(text: str) -> str:
     return "\n".join(out)
 
 
+def strip_puffery(text: str) -> str:
+    r"""确定性降噪：把空泛形容词换成中性表述，不改数字、事实或论证结构。
+
+    摘要是最常因"新增无依据数字"被整节回退的章节；回退后初稿里的
+    「重要经验问题」「系统考察」等空话会留在成稿里。这里在整合层做
+    一层词级兜底，只做同义降调，不增删任何经验内容。
+    """
+    pairs = (
+        ("重要经验问题", "研究问题"),
+        ("系统考察", "考察"),
+        ("全面考察", "考察"),
+        ("影响创新质量的重要渠道", "影响创新质量的渠道"),
+        ("重要的传导渠道", "传导渠道"),
+    )
+    for old, new in pairs:
+        text = text.replace(old, new)
+    return text
+
+
+def drop_undefined_cites(tex: str) -> str:
+    r"""删除没有对应 ``\bibitem`` 的引用键，避免 PDF 里出现 ``[?]``。
+
+    初稿模板偶尔会带上 bibliography 中不存在的键（如 ``\cite{chen2018}``）。
+    writer 的门禁只能保证改写不**新增**键，无法判断初稿的键是否真实存在；
+    因此在整合层做一次确定性清洗：合法键 = 全文 ``\bibitem`` 集合，
+    逐个剔除 ``\cite`` 中的非法键；若该 ``\cite`` 被清空则连同命令一起删掉。
+    不改动任何正文数字、LaTeX 结构或其他引用。
+    """
+    defined = set(re.findall(r"\\bibitem\{([^}]*)\}", tex))
+    if not defined:
+        return tex
+
+    def clean(m: re.Match[str]) -> str:
+        keys = [k.strip() for k in m.group(1).split(",")]
+        kept = [k for k in keys if k and k in defined]
+        if not kept:
+            # 返回空串：正则里可选的前导空格一并吞掉，避免留下「成立 。」
+            return ""
+        return r"\cite{" + ",".join(kept) + "}"
+
+    return re.sub(r" ?\\cite\{([^}]*)\}", clean, tex)
+
+
 def enhance(
     main_path: str | Path,
     *,
@@ -293,9 +336,10 @@ def enhance(
             tex = tex[:s] + "\n" + restored + "\n" + tex[e:]
             changed += 1
     # 裸 % 会把同一行后面的正文变成 LaTeX 注释；无论是否用 LLM 都要转义
-    tex = strip_formulaic_openers(
+    # 无 bibitem 的 \cite 会让 PDF 出现 [?]，确定性剔除（初稿模板也可能带坏键）
+    tex = drop_undefined_cites(strip_puffery(strip_formulaic_openers(
         dedupe_itemize_significance(clean_empty_refs(escape_bare_percent(tex)))
-    )
+    )))
     path.write_text(tex, encoding="utf-8")
 
     # 门禁：无论是否用 LLM 都跑，确保确定性模板本身也干净
