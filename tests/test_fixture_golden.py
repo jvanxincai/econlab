@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from econlab.sdk import content_hash
+
 ROOT = Path(__file__).resolve().parents[1]
 FX = ROOT / "fx" / "hdfe_two_way"
 PY = ROOT / ".venv-analysis" / "Scripts" / "python.exe"
@@ -61,12 +63,48 @@ def test_every_table_reproduces_its_golden_numbers(results):
     assert checked > 40, f"只核对了 {checked} 个系数，金标可能不完整"
 
 
-def test_content_hash_is_stable(results):
-    """Re-running the same spec must not change the scientific content hash."""
-    golden = json.loads((FX / "golden.json").read_text(encoding="utf-8"))
+def test_content_hash_is_stable(results, tmp_path):
+    """Re-running the same spec must not change the scientific content hash.
+
+    The comparison is made between two runs *in this environment*, not against
+    the constant stored in ``golden.json``. ``content_sha256`` covers the whole
+    payload, ``fingerprint.env`` included -- the pandas / numpy / pyfixest
+    versions are part of it. A library upgrade therefore moves that constant
+    even when no number moved, so pinning it across environments reports a
+    dependency bump as a scientific change. The scientific guard against a
+    silent DGP edit is ``test_every_table_reproduces_its_golden_numbers``;
+    this test guards the other half, that the same spec hashes identically
+    every time it is run here.
+    """
+    second = tmp_path / "rerun"
+    second.mkdir()
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), str(FX)]),
+        "ECONLAB_RESULT_DIR": str(second),
+        "PYTHONHASHSEED": "0",
+        "OMP_NUM_THREADS": "1",
+        "MPLBACKEND": "Agg",
+    }
+    proc = subprocess.run(
+        [str(PY), str(FX / "estimates" / "run_all.py")],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=600,
+    )
+    assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
+
     for table_id in ("T3_c2", "T5_c2"):
-        got = json.loads((results / f"{table_id}.json").read_text(encoding="utf-8"))
-        assert got["content_sha256"] == golden[table_id]["content_sha256"], f"{table_id} 内容哈希不稳定"
+        first = json.loads((results / f"{table_id}.json").read_text(encoding="utf-8"))
+        again = json.loads((second / f"{table_id}.json").read_text(encoding="utf-8"))
+        assert first["content_sha256"] == again["content_sha256"], (
+            f"{table_id} 内容哈希不稳定：同一规格两次运行得到不同哈希"
+        )
+        # 哈希必须是对自己载荷的忠实摘要，不能是随便写的常量。
+        assert again["content_sha256"] == content_hash(
+            {k: v for k, v in again.items() if k != "content_sha256"}
+        ), f"{table_id} content_sha256 与载荷内容对不上"
 
 
 def test_placebo_check_recorded(results):
