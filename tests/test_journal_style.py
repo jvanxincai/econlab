@@ -144,7 +144,7 @@ def test_empirical_sections_echo_hypotheses():
     """
     echo_for = {
         mg._sec_mech: "H3",
-        mg._sec_did: "H4",
+        mg._sec_did: "H1",
         mg._sec_het: "H2",
         mg._sec_robust: "H1",
     }
@@ -168,32 +168,61 @@ def test_strategy_explains_every_symbol():
         assert sym in s, f"估计式缺符号解释：{sym}"
 
 
-def test_theory_section_has_fine_grained_architecture():
-    """理论分析按参考范文的细架构：每条假说独立成节，内部三层推进。
+def test_theory_section_is_one_progressive_argument():
+    """理论章是一条递进推演，不是若干条机制并列罗列。
 
-    第一层主题句 → 第二层「一是/二是」分层机制 → 第三层小结+假说收束。
-    旧版把「一句机制+一句假说」压成一段，内部逻辑不清；此测试锁住细架构。
+    ①概念界定与分析框架（含全文框架总起）→ ②主效应机制(H1) → ③异质性的理论来源(H2)
+    → ④传导路径(H3)。识别策略（政策冲击/DID）不属于理论命题，不得在理论章设假说。
+    旧版四条假说机械平行、且把 DID 这类识别策略塞进理论章，是逻辑错位的根源。
     """
     s = _src(mg._sec_theory)
-    assert "理论分析与研究假设" in s
-    # 四条假说各自独立成小节
-    for sub in ("核心概念与主效应", "异质性的来源", "传导渠道", "外生冲击下的补充检验"):
+    for sub in ("概念界定与分析框架", "主效应机制", "异质性的理论来源", "传导路径"):
         assert f"subsection{{{sub}}}" in s, f"缺小节：{sub}"
-    # 分层展开标记：一是/二是 + 一方面/另一方面
-    assert "一是" in s and "二是" in s
-    assert "一方面" in s and "另一方面" in s
-    # 每层都以「据此」收束为假说
-    assert s.count("据此，本文提出研究假说H") >= 4
-    # 四类假说齐全，异质性读 t3（_plan.json 真实字段）
-    for marker in ("H1", "H2", "H3", "H4"):
+    # 第一节必须给出框架总起并预告后三节，否则四节仍是并列而非递进
+    assert "分析框架" in s and "以下依次论证" in s, "理论章缺框架总起，四节仍是并列"
+    # 三条假说，各收束一次
+    assert s.count("据此，本文提出研究假说H") == 3
+    for marker in ("H1", "H2", "H3"):
         assert marker in s, f"理论章缺假说 {marker}"
+    # 识别策略不得设假说
+    assert "H4" not in s, "外生冲击属识别策略，不应在理论章设假说"
     assert "系数为" not in s  # 假说不得内嵌具体系数，那是实证章的事
-    assert 'p.plan.get("t3")' in s
-    # 章节指令须明确「不许压成一段」的架构要求
+    # 章节指令须体现递进结构与「识别策略不设假说」
     from econlab.writing.writer import SECTION_INSTRUCTIONS
 
     instr = SECTION_INSTRUCTIONS["理论分析与研究假设"]
-    assert "独立成小节" in instr and "不许压成一段" in instr
+    assert "递进" in instr
+    assert "识别策略" in instr
+
+
+def test_heterogeneity_mechanisms_match_actual_grouping():
+    """H2 的理论机制必须逐一对应实证实际使用的分组维度，不能泛泛而谈。
+
+    旧版理论章讲「资源基础/吸收能力」与「制度环境与要素禀赋」两个笼统层面，
+    而实证分的是国有企业、东部地区、企业年龄——理论与实证脱节，
+    读者无法把 H2 与表 T3 的任一组对上。此测试锁死「机制×维度」的一一对应。
+    """
+    from econlab.report.manuscript_generic import _HET_THEORY
+
+    for dim in ("国有企业", "东部地区", "企业年龄"):
+        assert dim in _HET_THEORY, f"缺 {dim} 维度的理论机制"
+        assert len(_HET_THEORY[dim]) > 60, f"{dim} 维度的机制过于单薄"
+    s = _src(mg._sec_theory)
+    # 按 t3 的真实分组顺序逐维度成段，而不是固定写死两组
+    assert "dims_order" in s
+    assert 'c.get("group")' in s
+    assert "_HET_THEORY.get" in s
+
+
+def test_theory_path_is_a_manifestation_of_the_main_channel():
+    """H3 的中介必须说明是主效应渠道的可观测化，不能像另一套独立理论。
+
+    旧版 H1 讲资源渠道、H3 又讲「并非直接作用于…而是通过要素配置」，
+    两段读起来是两套割裂的理论，读者无法确认它们讲的是同一件事。
+    """
+    s = _src(mg._sec_theory)
+    assert "可观测化" in s, "传导路径未说明中介是主效应渠道的可观测化"
+    assert "资源渠道" in s, "传导路径未与主效应机制挂钩"
 
 
 def test_theory_section_is_assembled_before_data():
