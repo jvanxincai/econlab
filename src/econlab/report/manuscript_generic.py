@@ -578,9 +578,14 @@ def _sec_inference(p: Paper) -> str:
     return rf"""\section{{推断口径的选择}}
 \label{{sec:inference}}
 
+\subsection{{推断口径为什么属于模型设定}}
+
 聚类层级不是一张必填的表单，而是模型设定的一部分：它取决于"哪些观测的误差项可能相关"，
 与用哪个估计量无关。混合 OLS 没有面板结构可聚，异方差稳健标准误就够；有面板结构时，
 聚到个体、聚到年份、还是双向聚类，会给出不同的标准误。{default_txt}
+
+\subsection{{不同标准误口径下的结果对照}}
+
 表~\ref{{tab:T9}} 把同一个模型放到 {len(rows)} 种常见设定下重估，用来检验结论对这一选择的敏感程度。
 
 {t9_tab}
@@ -1472,7 +1477,28 @@ $R^2$ 的高低，但解释力偏低提醒我们不要把模型当作完整的�
 
     # 正文按期刊叙述展开：先报数、再解释含义、最后说明边界；
     # 「建议」类内容属于写给分析者的批注，只留在网页分析卡片，不进正文。
-    body = narrative + "\n\n"
+    #
+    # 细架构（四级推进，参照范文第五章基准回归的写法）：
+    #   模型设定与列的含义 → 系数的逐列解读 → 经济量级与模型解释力 → 结果判断与适用边界
+    # 每一级只回答一个问题，避免把报数、解释、边界混在同一段里。
+    magnitude: list[str] = []
+    if p.std_beta is not None:
+        magnitude.append(
+            rf"""把系数换算成标准差单位才能判断经济意义。{p.outcome}的样本标准差为 {num(p.sd_y)}，
+{p.key}的标准差为 {num(p.sd_k)}，因此在主设定下，{p.key}变动一个标准差对应{p.outcome}变动
+{abs(p.std_beta):.3f} 个标准差（约 {abs(p.std_beta) * 100:.1f}\\%），相当于后者样本标准差的
+{abs(p.std_beta) * 100:.1f}\\%。这一量级既非可以忽略，也不足以解释{p.outcome}的全部变化，
+因此下文对基准结论的解读始终限定在方向与量级上，不作因果外推。"""
+        )
+    if r2 is not None:
+        magnitude.append(
+            rf"""模型对组内变异的解释力为 $R^2 = {r2:.3f}$。这意味着即便固定效应与控制变量全部就位，
+仍有约 {(1 - r2) * 100:.0f}\% 的变异留在残差里。{p.outcome}由大量未观测因素共同决定，
+一个{'二元指标' if p.key_binary else '单一变量'}能解释的部分本就有限；系数的可辨识性不依赖
+$R^2$ 的高低，但解释力偏低提醒我们不要把模型当作完整的机制。"""
+        )
+
+    body = ""
     body += (
         f"上述结果表明，{p.key}与{p.outcome}之间的{sign_word}向关联并不能完全由样本在可观测特征"
         "或不随时间变化的固定特征上的差异来解释。"
@@ -1482,11 +1508,6 @@ $R^2$ 的高低，但解释力偏低提醒我们不要把模型当作完整的�
             f"同时也应看到，从第 (1) 列到主设定，系数由 {p.c('T2_c1')} 收缩至 {p.c(p.main)}，"
             f"简单相关分析中约 {100 - keep:.0f}\\% 的表观差异实际上来自构成性差异，"
             "这提示在评估二者关系时必须对遗漏变量问题保持审慎。"
-        )
-    if p.std_beta is not None:
-        body += (
-            f"就经济意义而言，主设定下{p.key}每变动一个标准差，{p.outcome}约变动 "
-            f"{abs(p.std_beta):.3f} 个标准差，相当于后者样本标准差的 {abs(p.std_beta) * 100:.1f}\\%。"
         )
     # 假说回指：基准结果对理论章 H1 的方向性检验。用「方向性预期一致」而非
     # 「得到验证」，与本文「条件相关」的审慎口径一致，不构成因果越界。
@@ -1515,7 +1536,15 @@ $R^2$ 的高低，但解释力偏低提醒我们不要把模型当作完整的�
         "本文无法排除同时影响二者的时变不可观测因素，" + tail
     )
 
-    parts.append(_tab("T2", "\n\n".join(analysis)) + "\n\n" + body)
+    parts.insert(1, "\\subsection{模型设定与列的含义}")
+    parts.append("\\subsection{系数的逐列解读}")
+    parts.append(narrative)
+    parts.append(_tab("T2", "\n\n".join(analysis)))
+    parts.append("\\subsection{经济量级与模型解释力}")
+    parts.append("\n\n".join(magnitude) if magnitude else
+                 "本文未报告标准化系数，量级判断以原始系数的标准误与显著性为准。")
+    parts.append("\\subsection{结果判断与适用边界}")
+    parts.append(body)
     return "\n\n".join(parts)
 
 
@@ -1536,6 +1565,8 @@ def _sec_mech(p: Paper) -> str:
         rf"""\section{{机制检验}}
 \label{{sec:mech}}
 
+\subsection{{渠道的选择与识别思路}}
+
 前文的系数回答"{p.key}与{p.outcome}是否相关"，不回答"经由什么渠道相关"。本节检验一个具体的
 中介变量：{m['mediator']}。选择它的理由是可观测、在时间上先于{p.outcome}变化，且与{p.key}
 在概念上有明确的先后关系。
@@ -1543,9 +1574,7 @@ def _sec_mech(p: Paper) -> str:
 检验按三步法进行\cite{{baron1986}}。第一步把{p.outcome}对{p.key}回归，得到总效应 $c$；
 第二步把{m['mediator']}对{p.key}回归，得到路径 $a$；第三步同时放入两者，得到{m['mediator']}
 的系数 $b$ 与{p.key}的直接效应 $c'$。若 $a$、$b$ 都不为零而 $c'$ 小于 $c$，则说明总效应中有一部分
-是经由{m['mediator']}传导的。
-
-%%{tid}%%"""
+是经由{m['mediator']}传导的。"""
     ]
 
     limits = ""
@@ -1640,7 +1669,9 @@ def _sec_mech(p: Paper) -> str:
             f"同时放入两者后，{p.key}的系数由 {p.c(f'{tid}_s1')} 变为 {p.c(f'{tid}_s3')}。{verdict}",
         )
         parts.append(
-            rf"""表~\ref{{tab:{tid}}} 报告了机制检验的三步法估计结果。{p.key}对{m['mediator']}的效应为
+            rf"""\subsection{{路径系数与中介份额}}
+
+表~\ref{{tab:{tid}}} 报告了机制检验的三步法估计结果。{p.key}对{m['mediator']}的效应为
 {p.c(f"{tid}_s2")}（标准误 {num(p.se(f"{tid}_s2"))}），{m['mediator']}对{p.outcome}的效应为
 {p.c(f"{tid}_s3", "med")}（标准误 {num(p.se(f"{tid}_s3", "med"))}）；两者的乘积即间接效应
 $a \times b = {indirect:.4f}$，约占总效应 {p.c(f"{tid}_s1")} 的 {100 * share:.1f}\%。
@@ -1648,7 +1679,15 @@ $a \times b = {indirect:.4f}$，约占总效应 {p.c(f"{tid}_s1")} 的 {100 * sh
 {verdict}上述结果表明，{m['mediator']}构成{p.key}影响{p.outcome}的一条传导渠道，
 为研究假说H3关于该渠道的预期提供了方向一致的证据。
 
+%%{tid}%%
+
+\subsection{{中介效应的统计检验}}
+
 {t6s_tab}
+
+中介效应的显著性判断有赖于检验方法，本文并列报告四个口径。{tests_txt}
+
+\subsection{{方法限制与解读边界}}
 
 {limits}鉴于此，本文将上述结果表述为「与{m['mediator']}这一渠道一致」的经验证据，
 更严格的因果中介识别有赖于针对中介变量的外生变异。"""
@@ -1657,7 +1696,9 @@ $a \times b = {indirect:.4f}$，约占总效应 {p.c(f"{tid}_s1")} 的 {100 * sh
     if not limits:
         # 系数缺失（某一步没估出来）时仍要把方法上的限制说清楚，不能静默省略
         parts.append(
-            rf"""三步法有三个常被忽略的限制：Sobel 假定 $a$、$b$ 渐近正态，而 $a \times b$ 的分布
+            rf"""\subsection{{方法限制与解读边界}}
+
+三步法有三个常被忽略的限制：Sobel 假定 $a$、$b$ 渐近正态，而 $a \times b$ 的分布
 在小样本下偏斜；中介变量本身可能与{p.outcome}同时受未观测因素驱动；三步法默认
 {p.key}通过同一比例的渠道作用于所有单位。因此即便检验显著，也只应读作渠道上的条件相关。"""
         )
@@ -1872,24 +1913,26 @@ def _sec_het(p: Paper) -> str:
         else ""
     )
 
+    # 分组口径要写进正文：读者看到"年长/年轻"，必须知道是按 lnage 的哪一侧切的、
+    # 切点是用户填的阈值还是样本中位数——否则这两列没法被别人复现。
+    rules = list(dict.fromkeys(c["basis"] for c in cols if c.get("basis")))
+    rules_txt = ("分组口径为：" + "；".join(rules) + "。") if rules else ""
+
     parts = [
         rf"""\section{{异质性}}
 \label{{sec:het}}
 
+\subsection{{分组依据与切分口径}}
+
 平均效应可能掩盖结构差异：同一个{p.key}，在不同类型的单位上作用可能完全不同。
 表~\ref{{tab:T3}} 按{'、'.join(groups)}分样本重估主设定。样本切开之后每组观测数下降、标准误变大，
-因此比较系数时要同时看差异的大小与估计的精度{how}。
+因此比较系数时要同时看差异的大小与估计的精度{how}。{rules_txt}
 
 %%T3%%"""
     ]
 
-    # 分组口径要写进正文：读者看到"年长/年轻"，必须知道是按 lnage 的哪一侧切的、
-    # 切点是用户填的阈值还是样本中位数——否则这两列没法被别人复现。
-    rules = list(dict.fromkeys(c["basis"] for c in cols if c.get("basis")))
+    # 分组口径细则已并入开篇小节，此处直接进入逐维度解读。
     jiedu: list[str] = []
-    if rules:
-        jiedu.append("分组口径为：" + "；".join(rules) + "。")
-
     for g in groups:
         pair = [c for c in cols if c["group"] == g and p.results.has(f"T3_{c['col']}")]
         if len(pair) < 2:
@@ -1980,11 +2023,19 @@ def _sec_het(p: Paper) -> str:
             "对显著的维度，组间机制差异可以作为结论的一部分报告；"
             "对不显著的维度，只能作为待检验的线索保留。"
         )
-    # 正文 = 各组结果叙述 + 模式总结 + （如有）被吸收组的说明 + 方法边界
-    body_parts = list(jiedu)
+    # 正文 = 分组口径 → 逐维度组间比较 → 跨维度共同模式 → 适用边界
+    # 四个 \subsection 各自回答一个问题，读者不必从一长段里分辨哪句是结果、哪句是边界。
+    # 「分组依据与切分口径」已在开篇的 \subsection 里给出，此处只补口径细则段落。
+    body_parts: list[str] = []
+    if rules:
+        body_parts.append("分组口径为：" + "；".join(rules) + "。")
+    body_parts.append("\\subsection{各维度的组间比较}")
+    body_parts.extend(jiedu)
+    body_parts.append("\\subsection{跨维度的共同模式}")
     body_parts.append(pattern)
     if absorbed and cols:
         body_parts.append(fenxi[0])
+    body_parts.append("\\subsection{分样本比较的适用边界}")
     body_parts.append(
         "需要指出的是，分样本比较允许所有系数在组间变化，与仅允许核心系数变化的"
         "交互项检验并不完全等价；当各组在其他维度上存在系统性差异时，分样本差异可能混合"
@@ -2022,6 +2073,8 @@ def _sec_robust(p: Paper) -> str:
         rf"""\section{{稳健性}}
 \label{{sec:robust}}
 
+\subsection{{检验的设计与分组}}
+
 表~\ref{{tab:T4}} 与图~\ref{{fig:F1}} 从几个方向检验基准结论。第 (1) 列复现基准设定，
 系数为 {p.c('T4_c1')}，与表~\ref{{tab:T2}} 的主设定一致——同一设定独立估计两次，结果文件的
 内容哈希相同。其余各列依次改变样本处理、指标定义或估计方法。
@@ -2050,6 +2103,7 @@ def _sec_robust(p: Paper) -> str:
         name = item["label"]
         lines.append(f"{name}：系数 {p.c(spec)}{rel}，{p.sig(spec)}")
     parts.append(
+        "\\subsection{各检验的结果与相对量级}\n\n"
         "各列相对基准的估计如下（第 (1) 列为基准设定的复现）。\n\n"
         "\\begin{itemize}\n"
         + "".join(f"  \\item {ln}\n" for ln in lines)
@@ -2065,6 +2119,10 @@ def _sec_robust(p: Paper) -> str:
     fstat = iv_extra.get("first_stage_F")
 
     analysis: list[str] = []
+    # 同一批解释性文字，一份进网页分析卡片（给分析者看），一份进正文（给读者看）。
+    # 分位数回归的分布含义、2SLS 的识别诊断都属于「结果解读」，只留在网页里
+    # 读者就看不到，稳健性一节会退化成一张只有系数的清单。
+    body_extra: list[str] = []
 
     # 分位数回归单独说一段：它答的是"效应在分布的哪一段更强"，不是"换个设定系数还一样吗"，
     # 而且高基数固定效应进不去，这一点必须自己讲清楚，不能让读者以为和基准同一个口径。
@@ -2102,6 +2160,7 @@ def _sec_robust(p: Paper) -> str:
                     "宜读作方向性证据，而不是对基准系数的精确复核。"
                 )
             analysis.append(txt)
+            body_extra.append(txt)
 
     f1_txt = (
         rf"""图~\ref{{fig:F1}} 把同一口径下各设定的核心系数与 95\% 置信区间放在一起（换了因变量或
@@ -2111,6 +2170,7 @@ def _sec_robust(p: Paper) -> str:
 把它当作对基准结论的反驳。这一组检验分别对应：{goals}。"""
     )
     analysis.append(f1_txt)
+    body_extra.append(f1_txt)
     _note("fig:coefplot", f1_txt)
     _note("T4", "\n\n".join(analysis))
 
@@ -2147,15 +2207,24 @@ Cragg–Donald Wald $F$ 检验工具强度，{num(cd, 1)}（$p$ {p_cd}），{wea
 只看其中一个都不足以支撑 2SLS 结果。"""
         )
         analysis.append(iv_txt)
+        body_extra.append(iv_txt)
         _note("T4s", iv_txt)
     elif iv_item and fstat:
         weak = "低于经验阈值 10，属于弱工具，2SLS 系数偏差可能很大" if fstat < 10 else "高于经验阈值 10，弱工具问题不严重"
-        analysis.append(f"2SLS 的第一阶段 $F$ 值为 {num(fstat, 1)}，{weak}。")
+        txt = f"2SLS 的第一阶段 $F$ 值为 {num(fstat, 1)}，{weak}。"
+        analysis.append(txt)
+        body_extra.append(txt)
 
     # 补登记完整分析（含 2SLS 诊断）给网页卡片；正文只保留衔接句
     _note("T4", "\n\n".join(analysis))
     if iv_item and iv_diag:
         parts.append("%%T4s%%")
+
+    # 分位数回归与 2SLS 诊断的解读从网页批注提升到正文：这两项是「结果怎么读」，
+    # 不是给分析者的旁注，读者看不到就没法判断这些列意味着什么。
+    if body_extra:
+        parts.append("\\subsection{分位数回归与工具变量的补充解读}")
+        parts.append("\n\n".join(body_extra))
 
     hold, flips, insigs = _robustness_status(p)
     if hold:
@@ -2180,6 +2249,7 @@ Cragg–Donald Wald $F$ 检验工具强度，{num(cd, 1)}（$p$ {p_cd}），{wea
             "需要说明的是，本文工具变量的 Cragg–Donald 统计量未达到 Stock–Yogo 10\\% 偏差的"
             "临界值，因此 2SLS 结果应与 OLS 并列解读，二者的差异反映了识别策略的敏感性。"
         )
+    parts.append("\\subsection{综合判断与结论边界}")
     parts.append(closing)
     parts.append(
         "上述检验围绕研究假说H1所刻画的基准关联展开：多数设定下方向与显著性保持一致，"

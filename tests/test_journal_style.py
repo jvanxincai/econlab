@@ -207,6 +207,54 @@ def test_theory_section_is_assembled_before_data():
     assert lit_at < theory_at < data_at, "理论章的组装位置不对"
 
 
+def test_empirical_sections_have_fine_grained_architecture():
+    """实证各章须有细架构（多个 \\subsection），每节只回答一个问题。
+
+    旧版四章全是 0 子标题，读起来是一长段平铺叙述，内部逻辑不清。
+    此测试锁住：基准结果 / 机制检验 / 异质性 / 稳健性 各有 ≥3 个 \\subsection，
+    且写作层指令要求保留这些小节标题。
+    """
+    from econlab.writing.writer import SECTION_INSTRUCTIONS
+
+    for fn in (mg._sec_results, mg._sec_mech, mg._sec_het, mg._sec_robust):
+        s = _src(fn)
+        n_sub = s.count("subsection{")
+        assert n_sub >= 3, f"{fn.__name__} 只有 {n_sub} 个子节，架构过平"
+
+    # 写作层指令必须显式要求保留 subsection，否则改写层会把结构压平
+    for key in ("基准结果", "机制检验", "异质性", "稳健性检验"):
+        instr = SECTION_INSTRUCTIONS[key]
+        assert "subsection" in instr, f"{key} 的改写指令未要求保留小节结构"
+
+
+def test_mech_statistical_test_section_has_body_text():
+    """机制检验的「中介效应的统计检验」小节须有正文说明，不能只有一张表。
+
+    旧版 Sobel/Goodman/Aroian/Bootstrap 的比较只进网页分析卡片，正文里读者
+    只看到一张表却没有任何解读；此处锁住四个检验口径必须在正文出现。
+    """
+    s = _src(mg._sec_mech)
+    assert "中介效应的统计检验" in s, "机制检验缺统计检验小节"
+    for kw in ("Sobel", "Goodman", "Aroian", "Bootstrap"):
+        assert kw in s, f"统计检验说明缺 {kw}"
+
+
+def test_results_section_separates_magnitude_from_boundary():
+    """基准结果须把「经济量级」与「适用边界」分开成节。
+
+    范本第五章的做法是：先报数，再解释量级，最后单独交代识别边界；
+    旧版把三者混在同一段，读者分不清哪句是结果、哪句是作者的自我限制。
+    """
+    s = _src(mg._sec_results)
+    for sub in ("模型设定与列的含义", "系数的逐列解读",
+                "经济量级与模型解释力", "结果判断与适用边界"):
+        assert sub in s, f"基准结果缺小节：{sub}"
+    # 量级必须带标准差单位与 R^2 锚点，边界必须带条件独立假设
+    assert "个标准差" in s, "经济量级小节缺标准差换算"
+    assert "R^2" in s, "经济量级小节缺解释力"
+    assert "条件独立假设" in s, "适用边界小节缺识别条件"
+
+
 def test_literature_review_cites_are_all_in_bibliography():
     r"""文献述评的 \cite 键必须都能在 REFERENCES 的 bibitem 里找到。"""
     import re
