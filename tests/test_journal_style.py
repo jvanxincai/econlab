@@ -168,61 +168,63 @@ def test_strategy_explains_every_symbol():
         assert sym in s, f"估计式缺符号解释：{sym}"
 
 
-def test_theory_section_is_one_progressive_argument():
-    """理论章是一条递进推演，不是若干条机制并列罗列。
+def test_theory_section_follows_cssci_top_journal_paradigm():
+    """理论章按 CSSCI 顶刊「理论基础与研究假说」范式，而非本科论文的模板行文。
 
-    ①概念界定与分析框架（含全文框架总起）→ ②主效应机制(H1) → ③异质性的理论来源(H2)
-    → ④传导路径(H3)。识别策略（政策冲击/DID）不属于理论命题，不得在理论章设假说。
-    旧版四条假说机械平行、且把 DID 这类识别策略塞进理论章，是逻辑错位的根源。
+    提炼自《中国工业经济》李玉花等(2024)、唐跃桓等(2026)：
+      · 理论视角与文献归属起笔（知识基础观 / 吸收能力理论 + 引用命令）；
+      · 机制型假说「X 通过 M 促进 Y」，以「基于以上分析，本文提出：」引出；
+      · 正反两面（渠道何以成立 + 何时失效）；
+      · 按主效应 → 传导机制 → 边界条件的检验顺序编号。
+    旧版「一是/二是」罗列 + 「H：存在正向影响」的空泛假说，是行文奇怪的根源。
     """
     s = _src(mg._sec_theory)
-    for sub in ("概念界定与分析框架", "主效应机制", "异质性的理论来源", "传导路径"):
-        assert f"subsection{{{sub}}}" in s, f"缺小节：{sub}"
-    # 第一节必须给出框架总起并预告后三节，否则四节仍是并列而非递进
-    assert "分析框架" in s and "以下依次论证" in s, "理论章缺框架总起，四节仍是并列"
-    # 三条假说，各收束一次
-    assert s.count("据此，本文提出研究假说H") == 3
-    for marker in ("H1", "H2", "H3"):
-        assert marker in s, f"理论章缺假说 {marker}"
-    # 识别策略不得设假说
+    # 三节对应检验顺序：主效应 → 传导机制 → 边界条件
+    assert "合作研发与企业创新质量" in s, "缺主效应小节"
+    assert "企业{outcome}}}" in s, "缺机制小节（节标题由机制变量动态构造）"
+    assert "合作研发作用效果的边界条件" in s, "缺边界条件小节"
+    # 理论视角 + 文献归属起笔
+    assert "知识基础观" in s and "吸收能力理论" in s, "理论章缺理论视角"
+    assert "cite{{griliches1979" in s and "cite{{cohen1990" in s, "理论章缺文献归属"
+    # 机制型假说：三条，编号与检验顺序一致
+    assert s.count("基于以上分析，本文提出：") == 3
+    assert "假说1：" in s and "假说2：" in s and "假说3：" in s
+    assert "假说2：{key}通过提高{meds}促进企业{outcome}" in s, "假说2 必须是机制型命题"
+    # 正反两面
+    assert "但合作研发并非没有代价" in s, "主效应节缺反面讨论"
+    assert "这一渠道成立有一个前提" in s, "机制节缺成立前提"
+    # 识别策略不设假说；不写系数
     assert "H4" not in s, "外生冲击属识别策略，不应在理论章设假说"
-    assert "系数为" not in s  # 假说不得内嵌具体系数，那是实证章的事
-    # 章节指令须体现递进结构与「识别策略不设假说」
+    assert "系数为" not in s
+    # 写作层指令须体现顶刊范式
     from econlab.writing.writer import SECTION_INSTRUCTIONS
 
     instr = SECTION_INSTRUCTIONS["理论分析与研究假设"]
-    assert "递进" in instr
-    assert "识别策略" in instr
+    assert "CSSCI 顶刊" in instr and "机制型命题" in instr
+    assert "抽象名词堆叠" in instr
 
 
-def test_heterogeneity_mechanisms_match_actual_grouping():
-    """H2 的理论机制必须逐一对应实证实际使用的分组维度，不能泛泛而谈。
+def test_theory_heterogeneity_dimensions_follow_top_journal_style():
+    """边界条件节按顶刊「从……看」分层，机制落到具体经济行为。
 
-    旧版理论章讲「资源基础/吸收能力」与「制度环境与要素禀赋」两个笼统层面，
-    而实证分的是国有企业、东部地区、企业年龄——理论与实证脱节，
-    读者无法把 H2 与表 T3 的任一组对上。此测试锁死「机制×维度」的一一对应。
-    """
-    from econlab.report.manuscript_generic import _HET_THEORY
-
-    for dim in ("国有企业", "东部地区", "企业年龄"):
-        assert dim in _HET_THEORY, f"缺 {dim} 维度的理论机制"
-        assert len(_HET_THEORY[dim]) > 60, f"{dim} 维度的机制过于单薄"
-    s = _src(mg._sec_theory)
-    # 按 t3 的真实分组顺序逐维度成段，而不是固定写死两组
-    assert "dims_order" in s
-    assert 'c.get("group")' in s
-    assert "_HET_THEORY.get" in s
-
-
-def test_theory_path_is_a_manifestation_of_the_main_channel():
-    """H3 的中介必须说明是主效应渠道的可观测化，不能像另一套独立理论。
-
-    旧版 H1 讲资源渠道、H3 又讲「并非直接作用于…而是通过要素配置」，
-    两段读起来是两套割裂的理论，读者无法确认它们讲的是同一件事。
+    旧版用「一是X的差别」机械罗列、且只讲抽象条件；顶刊写法是
+    「从所有权性质看 / 从地区条件看 / 从企业年龄看」，每条给出方向判断，
+    并与实证表 T3 的真实分组维度一一对应。
     """
     s = _src(mg._sec_theory)
-    assert "可观测化" in s, "传导路径未说明中介是主效应渠道的可观测化"
-    assert "资源渠道" in s, "传导路径未与主效应机制挂钩"
+    for marker in ("从所有权性质看", "从地区条件看", "从企业年龄看"):
+        assert marker in s, f"边界条件节缺顶刊式分层：{marker}"
+    assert "因此，{key}在非国有企业中转化为{outcome}的程度可能更高" in s
+    assert "因此，{key}对{outcome}的促进作用在中西部地区可能更强" in s
+    # 维度来自 t3 真实字段，而非写死
+    assert "dims_order" in s and 'c.get("group")' in s
+
+
+def test_theory_mechanism_is_concrete_and_two_sided():
+    """传导机制必须是可观察的动作链，并写明成立前提，不做抽象名词堆叠。"""
+    s = _src(mg._sec_theory)
+    assert "安排研发人员" in s and "二次开发" in s, "机制缺具体动作"
+    assert "若合作仅限签约与名义上的联合署名" in s, "机制缺失效条件"
 
 
 def test_theory_section_is_assembled_before_data():
