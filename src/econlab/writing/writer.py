@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import os
 import re
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
@@ -216,6 +217,7 @@ SECTION_INSTRUCTIONS: dict[str, str] = {
 SECTION_ALIASES: dict[str, str] = {
     "摘要": "摘要", "引言": "引言",
     "文献述评": "文献述评", "文献综述与理论假说": "文献述评",
+    "理论分析与研究假设": "理论分析与研究假设", "理论分析与假说": "理论分析与研究假设",
     "数据与变量": "数据与变量", "制度背景": "数据与变量",
     "实证策略": "实证策略", "识别策略": "实证策略",
     "基准结果": "基准结果", "实证结果": "基准结果", "异质性": "异质性",
@@ -367,6 +369,9 @@ class WriteResult:
     revisions: list[Revision] = field(default_factory=list)
     model: str = ""
     used_llm: bool = False
+    # 工具检索到、且正文实际引用了的新文献：key -> bibitem 文本。
+    # integrate 据此补进 thebibliography，让新 cite 键有对应条目。
+    new_bibitems: dict[str, str] = field(default_factory=dict)
 
     def journal(self) -> list[dict]:
         return [{
@@ -605,16 +610,20 @@ def _salvage_head_labels(out: str, main_text: str) -> str | None:
     return "\n".join(missing) + "\n" + out.lstrip()
 
 
-def _llm_complete(*, base: str, key: str, model: str, prompt: str,
-                  temperature: float, max_tokens: int = 3500) -> str:
-    """一次 OpenAI 兼容的 chat completion；代理关闭，失败由调用方处理。"""
+def _chat_completion(*, base: str, key: str, model: str, messages: list[dict],
+                     temperature: float, max_tokens: int = 3500,
+                     tools: list[dict] | None = None) -> dict:
+    """一次 OpenAI 兼容 chat completion，返回完整 message（可能含 tool_calls）。"""
     import json as _json
     import urllib.request
 
-    payload = _json.dumps({
+    body: dict[str, Any] = {
         "model": model, "temperature": temperature, "max_tokens": max_tokens,
-        "messages": [{"role": "user", "content": prompt}],
-    }).encode("utf-8")
+        "messages": messages,
+    }
+    if tools:
+        body["tools"] = tools
+    payload = _json.dumps(body).encode("utf-8")
     req = urllib.request.Request(
         base.rstrip("/") + "/chat/completions",
         data=payload,
@@ -624,7 +633,91 @@ def _llm_complete(*, base: str, key: str, model: str, prompt: str,
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(req, timeout=180) as resp:
         data = _json.loads(resp.read().decode("utf-8"))
-    return _clean(data["choices"][0]["message"]["content"])
+    return data["choices"][0]["message"]
+
+
+def _llm_complete(*, base: str, key: str, model: str, prompt: str,
+                  temperature: float, max_tokens: int = 3500) -> str:
+    """一次 OpenAI 兼容的 chat completion；代理关闭，失败由调用方处理。"""
+    message = _chat_completion(
+        base=base, key=key, model=model,
+        messages=[{"role": "user", "content": prompt}],
+        temperature=temperature, max_tokens=max_tokens,
+    )
+    return _clean(message.get("content") or "")
+
+
+def _llm_complete_with_tools(
+    *, base: str, key: str, model: str, prompt: str,
+    temperature: float, max_tokens: int = 3500,
+    tools: list[dict], tool_executor: Any,
+) -> tuple[str, dict[str, str], set[str]]:
+    """支持 function calling 的改写：LLM 可自主调用工具检索真实文献。
+
+    协议：发给模型 tools 定义；若它返回 tool_calls，逐个执行并把结果作为
+    role=tool 的 message 回灌，再让模型继续；直到模型不再调用工具或达到轮次上限。
+    返回 (正文, 工具提供的 bibitems(key->文本), 工具提供的 cite 键集合)。
+
+    工具调用失败/模型不支持 tools（400）时，退化为不带工具的普通改写——
+    写作链不因检索能力不可用而崩掉。
+    """
+    import json as _json
+
+    messages: list[dict] = [{"role": "user", "content": prompt}]
+    bibitems: dict[str, str] = {}
+    cite_keys: set[str] = set()
+    max_rounds = 3
+
+    for round_idx in range(max_rounds + 1):
+        try:
+            message = _chat_completion(
+                base=base, key=key, model=model, messages=messages,
+                temperature=temperature, max_tokens=max_tokens, tools=tools,
+            )
+        except Exception:  # 模型不支持 tools（400）或网络异常：退化为普通改写
+            if round_idx == 0:
+                message = _chat_completion(
+                    base=base, key=key, model=model, messages=messages,
+                    temperature=temperature, max_tokens=max_tokens,
+                )
+                return _clean(message.get("content") or ""), bibitems, cite_keys
+            raise
+
+        calls = message.get("tool_calls") or []
+        if not calls:
+            return _clean(message.get("content") or ""), bibitems, cite_keys
+
+        # 把带 tool_calls 的 assistant message 原样加入历史。
+        messages.append(message)
+        for call in calls:
+            fn = call.get("function") or {}
+            name = fn.get("name", "")
+            raw_args = fn.get("arguments") or "{}"
+            try:
+                args = _json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+            except (ValueError, TypeError):
+                args = {}
+            result = tool_executor(name, args) if name == "search_literature" else {
+                "content": f"未知工具：{name}",
+                "cite_keys": set(), "bibitems": {},
+            }
+            content = getattr(result, "content", None) or "工具无返回"
+            keys = getattr(result, "cite_keys", set()) or set()
+            items = getattr(result, "bibitems", {}) or {}
+            cite_keys |= set(keys)
+            bibitems.update({k: v for k, v in items.items() if k in keys})
+            messages.append({
+                "role": "tool",
+                "tool_call_id": call.get("id", ""),
+                "content": content,
+            })
+
+    # 达到轮次上限仍未收敛：用最后一轮正文（若有）收尾
+    final = _chat_completion(
+        base=base, key=key, model=model, messages=messages,
+        temperature=temperature, max_tokens=max_tokens,
+    )
+    return _clean(final.get("content") or ""), bibitems, cite_keys
 
 
 def make_writer(*, enabled: bool = True) -> Any | None:
@@ -640,12 +733,43 @@ def make_writer(*, enabled: bool = True) -> Any | None:
         return None
 
     def call_one(label: str, source: str, policy: SourcePolicy, plan: dict,
-                 is_truth_benchmark: bool, labels_universe: set[str] = frozenset()) -> Revision:
+                 is_truth_benchmark: bool, labels_universe: set[str] = frozenset(),
+                 tool_state: dict | None = None) -> Revision:
         # source 可能带 "%%REF%%" 分隔的只读参考数据（被保护块的原始内容）
         main_text, _, ref_text = source.partition("%%REF%%")
         ref_text = ref_text.strip()
         canonical = writable_section(label) or label
+        tool_state = tool_state if tool_state is not None else {}
+        # 只有文献相关章节才暴露检索工具：结果章的引用来自表格，不需要外部文献。
+        lit_sections = {"文献述评", "理论分析与研究假设"}
+        use_lit_tool = canonical in lit_sections
+        # 工具提供的 cite 键与 bibitem；fidelity_ok 放行这些键，integrate 补齐条目。
+        tool_cite_keys: set[str] = set()
+        tool_bibitems: dict[str, str] = {}
+        if use_lit_tool:
+            from .lit_tools import SEARCH_LITERATURE_TOOL, search_literature, topics_from_study
+            from ..pipeline import RUNS
+
+            cache_dir = Path(RUNS) / "_literature"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+
+            def _exec_tool(name: str, args: dict):
+                topics = args.get("topics") or topics_from_study(study, plan)
+                return search_literature(
+                    topics,
+                    per_topic=int(args.get("per_topic") or 3),
+                    cache_path=str(cache_dir / "writer_tool_search.json"),
+                )
+        else:
+            SEARCH_LITERATURE_TOOL = None  # type: ignore[assignment]
         instruction = STYLE_RULES + "\n本章要点：" + SECTION_INSTRUCTIONS.get(canonical, "保持原意，改写为专业严谨的学术正文。")
+        if canonical in {"文献述评", "理论分析与研究假设"}:
+            instruction += (
+                " 文献引用新规：你可以调用 search_literature 工具检索真实文献；"
+                "工具返回的 \\cite 键视为合法，可直接写入正文并带上作者年份归属。"
+                "除初稿已有键和工具返回键之外，绝不允许自造任何引用键或作者年份。"
+                "是否使用工具由你判断：若初稿已有引用足够支撑论述，就不必调用。"
+            )
         vocab = design_vocab(plan)
         if vocab:
             instruction += " 本章涉及的变量名只能是：" + "、".join(vocab[:14]) + "。"
@@ -703,9 +827,13 @@ def make_writer(*, enabled: bool = True) -> Any | None:
             if added:
                 return f"新增了无依据的数字，回退：{'、'.join(_fmt_num(v) for v in sorted(set(added)))}"
             # 年份是整数，不受三位小数校验保护；模型曾把样本期 2008—2017 写成 2005—2017。
+            # cite 键名里可能含年份（如 \cite{cohen1990}），那不是正文年份断言，
+            # 必须先剥掉 \cite{...} 再比对，否则工具引入的新键会被误判为"新增年份"。
             year_re = r"(?<!\d)(?:19|20)\d{2}(?!\d)"
-            known_years = set(re.findall(year_re, main_text)) | set(re.findall(year_re, ref_text))
-            stray_years = set(re.findall(year_re, out)) - known_years
+            out_no_cite = re.sub(r"\\cite\{[^}]*\}", " ", out)
+            main_no_cite = re.sub(r"\\cite\{[^}]*\}", " ", main_text)
+            known_years = set(re.findall(year_re, main_no_cite)) | set(re.findall(year_re, ref_text))
+            stray_years = set(re.findall(year_re, out_no_cite)) - known_years
             if stray_years:
                 return f"年份与初稿不符，回退：{'、'.join(sorted(stray_years))}"
             # 摘要/引言的组间方向必须来自初稿；模型曾按常识把实际更低的组写成更高。
@@ -724,7 +852,8 @@ def make_writer(*, enabled: bool = True) -> Any | None:
                 return f"凭空引用了不存在的标签，回退：{'、'.join(sorted(stray))}"
             # 初稿引用已由行内占位符保护（不丢、不变）；此处只禁止凭空引入
             # main/参考数据之外的引用键（表格 caption 里的 \cite 属于合法来源）。
-            if not (_cite_keys(out) <= _cite_keys(main_text) | _cite_keys(ref_text)):
+            allowed_cites = _cite_keys(main_text) | _cite_keys(ref_text) | tool_cite_keys
+            if not (_cite_keys(out) <= allowed_cites):
                 return "引用键被增删，回退"
             # 引用**丢失**同样要拦：模型改写长句时会顺手删掉「（见表~\ref{tab:T1}）」
             # 和「\cite{baron1986}」这类锚点，正文与表格的对应关系就断了——
@@ -735,7 +864,11 @@ def make_writer(*, enabled: bool = True) -> Any | None:
             lost_refs = _ref_targets(main_text) - _ref_targets(out)
             if lost_refs:
                 return f"交叉引用被删减，回退：{'、'.join(sorted(lost_refs)[:4])}"
-            invented = _command_names(out) - (_command_names(main_text) | _command_names(ref_text))
+            allowed_cmds = _command_names(main_text) | _command_names(ref_text)
+            if use_lit_tool:
+                # 文献章允许工具检索产生的 \cite（新键在别处已校验合法性）
+                allowed_cmds = allowed_cmds | {"\\cite"}
+            invented = _command_names(out) - allowed_cmds
             if invented:
                 return f"发明了初稿没有的 LaTeX 命令，回退：{'、'.join(sorted(invented))}"
             # 占位标记必须不增不删。即使初稿没有占位符，也要比对——
@@ -822,9 +955,24 @@ def make_writer(*, enabled: bool = True) -> Any | None:
                     instruction=instruction,
                     source=main_text[:9000], ref_data=ref_data, retry_note=retry_note,
                 )
-                out = _drop_hallucinated_keeps(
-                    _llm_complete(base=base, key=key, model=model, prompt=prompt,
-                                  temperature=temperature), main_text)
+                if use_lit_tool:
+                    draft, got_bib, got_keys = _llm_complete_with_tools(
+                        base=base, key=key, model=model, prompt=prompt,
+                        temperature=temperature,
+                        tools=[SEARCH_LITERATURE_TOOL], tool_executor=_exec_tool,
+                    )
+                    # 只认正文真正引用到的工具键；未被引用的候选不写进参考文献表。
+                    draft_keys = _cite_keys(draft)
+                    tool_cite_keys |= {k for k in got_keys if k in draft_keys}
+                    for k in tool_cite_keys:
+                        if k in got_bib:
+                            tool_bibitems[k] = got_bib[k]
+                    tool_state["cite_keys"] = tool_cite_keys
+                    tool_state["bibitems"] = tool_bibitems
+                else:
+                    draft = _llm_complete(base=base, key=key, model=model, prompt=prompt,
+                                          temperature=temperature)
+                out = _drop_hallucinated_keeps(draft, main_text)
             except Exception as exc:
                 note = f"LLM 失败回退：{type(exc).__name__}"
                 if attempt < 2:
@@ -908,13 +1056,29 @@ def make_writer(*, enabled: bool = True) -> Any | None:
         jobs = [(label, text) for label, text in sections.items() if writable_section(label)]
         if not jobs:
             return WriteResult(model=model, used_llm=False)
+        # 每个任务一个独立状态字典，供 call_one 写回工具检索到的 bibitem/cite 键。
+        tool_states: list[dict] = [{} for _ in jobs]
+
+        def _run(job_and_state):
+            (label, text), state = job_and_state
+            return call_one(label, text, policy, plan, is_truth_benchmark,
+                            labels_universe, tool_state=state)
+
         with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as pool:
-            revs = list(pool.map(
-                lambda job: call_one(job[0], job[1], policy, plan, is_truth_benchmark,
-                                     labels_universe), jobs))
+            revs = list(pool.map(_run, zip(jobs, tool_states)))
+        # 汇总：只有正文改写稿里真正出现的工具键才补进参考文献表。
+        # 未被采纳的（模型检索了但没用）不写入，避免文末出现悬空文献。
+        new_bibitems: dict[str, str] = {}
+        for (label, _), rev, state in zip(jobs, revs, tool_states):
+            used = _cite_keys(rev.text)
+            for key in state.get("cite_keys", set()) & used:
+                bib = state.get("bibitems", {}).get(key)
+                if bib:
+                    new_bibitems[key] = bib
         result = WriteResult(
             sections={label: rev.text for (label, _), rev in zip(jobs, revs) if rev.changed},
             revisions=revs, model=model, used_llm=True,
+            new_bibitems=new_bibitems,
         )
         return result
 

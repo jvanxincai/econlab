@@ -319,6 +319,7 @@ def enhance(
         result = writer(masked, study, plan, all_labels=all_labels)
         used_llm = result.used_llm
         revisions = result.journal()
+        new_bibitems: dict[str, str] = getattr(result, "new_bibitems", {}) or {}
         # 从后往前替换，避免 offset 漂移
         pairs = [(label, spans[label], result.sections[label]) for label in result.sections
                  if label in spans]
@@ -335,6 +336,17 @@ def enhance(
             restored = restored.replace("「", "“").replace("」", "”")
             tex = tex[:s] + "\n" + restored + "\n" + tex[e:]
             changed += 1
+    # 写作层 search_literature 工具检索、且正文实际引用的新文献补进 thebibliography。
+    # 必须在 drop_undefined_cites 之前做，否则新 cite 会被当成悬空键删除。
+    if new_bibitems and r"\end{thebibliography}" in tex:
+        existing_keys = set(re.findall(r"\\bibitem\{([^}]+)\}", tex))
+        additions = [b for k, b in new_bibitems.items() if k not in existing_keys]
+        if additions:
+            tex = tex.replace(
+                r"\end{thebibliography}",
+                "\n".join(additions) + "\n" + r"\end{thebibliography}",
+                1,
+            )
     # 裸 % 会把同一行后面的正文变成 LaTeX 注释；无论是否用 LLM 都要转义
     # 无 bibitem 的 \cite 会让 PDF 出现 [?]，确定性剔除（初稿模板也可能带坏键）
     tex = drop_undefined_cites(strip_puffery(strip_formulaic_openers(
