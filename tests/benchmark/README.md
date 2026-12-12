@@ -98,7 +98,7 @@ T9 替换因变量 ×5 · F2 置换检验 ×1。
 > 问题与修正全记录见 [docs/eval-rebuild-log.md](../../docs/eval-rebuild-log.md)。
 
 真实 LLM judge **默认开启**：改写质量（成对比较）由模型按四个维度打分， winner 由维度总分决定，
-并做 A/B 位置随机化；报告里标注 `llm:<model>`。默认走硅基流动 OpenAI 兼容端点，可用环境变量覆盖：
+并做 A/B 位置随机化；报告里标注 `llm:<model>`。默认走 DeepSeek OpenAI 兼容端点（最省模型 deepseek-flash），可用环境变量覆盖：
 
 ```bash
 EVAL_LLM_BASE_URL=https://.../v1 EVAL_LLM_MODEL=... EVAL_LLM_API_KEY=... \

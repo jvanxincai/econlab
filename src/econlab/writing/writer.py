@@ -621,6 +621,11 @@ def _chat_completion(*, base: str, key: str, model: str, messages: list[dict],
         "model": model, "temperature": temperature, "max_tokens": max_tokens,
         "messages": messages,
     }
+    # DeepSeek 的 flash/pro 是推理模型：默认会先把 max_tokens 耗尽在 reasoning 上，
+    # 导致 content 为空、正文被「输出过短回退」。改写/核验是保真任务，不需要思维链，
+    # 关闭 thinking 既让正文稳定输出，也大幅省 token。仅对 DeepSeek 官方端点生效。
+    if "api.deepseek.com" in base:
+        body["thinking"] = {"type": "disabled"}
     if tools:
         body["tools"] = tools
     payload = _json.dumps(body).encode("utf-8")
@@ -724,8 +729,8 @@ def make_writer(*, enabled: bool = True) -> Any | None:
     """返回 writer(sections, study, plan) -> WriteResult；无密钥时 None。"""
     if not enabled:
         return None
-    base = os.environ.get("EVAL_LLM_BASE_URL", "https://api.siliconflow.cn/v1")
-    model = os.environ.get("EVAL_GEN_MODEL") or os.environ.get("EVAL_LLM_MODEL", "deepseek-ai/DeepSeek-V3.2")
+    base = os.environ.get("EVAL_LLM_BASE_URL", "https://api.deepseek.com/v1")
+    model = os.environ.get("EVAL_GEN_MODEL") or os.environ.get("EVAL_LLM_MODEL", "deepseek-flash")
     # 写作层温度默认低于评测生成层：改写是保真任务，合规率优先于多样性
     temperature = float(os.environ.get("EVAL_WRITE_TEMPERATURE", "0.3"))
     key = os.environ.get("EVAL_LLM_API_KEY") or os.environ.get("LLM_API_KEY") or ""

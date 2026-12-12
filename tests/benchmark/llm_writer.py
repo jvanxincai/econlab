@@ -39,8 +39,8 @@ def _clean(text: str) -> str:
 
 def make_llm_writer() -> Callable[[int, Artifacts, list[dict]], tuple[Artifacts, list[dict]]] | None:
     """返回 (trial, art, cases) -> (新 art, 新 cases)；无密钥时返回 None。"""
-    base = os.environ.get("EVAL_LLM_BASE_URL", "https://api.siliconflow.cn/v1")
-    model = os.environ.get("EVAL_GEN_MODEL") or os.environ.get("EVAL_LLM_MODEL", "deepseek-ai/DeepSeek-V3.2")
+    base = os.environ.get("EVAL_LLM_BASE_URL", "https://api.deepseek.com/v1")
+    model = os.environ.get("EVAL_GEN_MODEL") or os.environ.get("EVAL_LLM_MODEL", "deepseek-flash")
     temperature = float(os.environ.get("EVAL_GEN_TEMPERATURE", "0.7"))
     key = os.environ.get("EVAL_LLM_API_KEY") or os.environ.get("LLM_API_KEY") or ""
     if not key:
@@ -49,11 +49,15 @@ def make_llm_writer() -> Callable[[int, Artifacts, list[dict]], tuple[Artifacts,
     def _call(section: str, source: str) -> str:
         import httpx
 
+        body = {"model": model, "temperature": temperature, "max_tokens": 1600,
+                "messages": [{"role": "user", "content": PROMPT.format(text=source[:3200])}]}
+        # DeepSeek 推理模型需关 thinking，否则 token 耗尽在思维链、正文为空
+        if "api.deepseek.com" in base:
+            body["thinking"] = {"type": "disabled"}
         resp = httpx.post(
             base.rstrip("/") + "/chat/completions",
             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-            json={"model": model, "temperature": temperature, "max_tokens": 1600,
-                  "messages": [{"role": "user", "content": PROMPT.format(text=source[:3200])}]},
+            json=body,
             timeout=120, trust_env=False,
         )
         resp.raise_for_status()

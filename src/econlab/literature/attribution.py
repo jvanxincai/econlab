@@ -198,20 +198,23 @@ def _make_llm_client() -> LLMClient | None:
     key = os.environ.get("EVAL_LLM_API_KEY") or os.environ.get("LLM_API_KEY") or ""
     if not key:
         return None
-    base = os.environ.get("EVAL_LLM_BASE_URL", "https://api.siliconflow.cn/v1")
-    model = os.environ.get("EVAL_GEN_MODEL") or os.environ.get("EVAL_LLM_MODEL", "deepseek-ai/DeepSeek-V3.2")
+    base = os.environ.get("EVAL_LLM_BASE_URL", "https://api.deepseek.com/v1")
+    model = os.environ.get("EVAL_GEN_MODEL") or os.environ.get("EVAL_LLM_MODEL", "deepseek-flash")
 
     def call(prompt: str) -> str:
         import urllib.request
 
-        payload = json.dumps(
-            {
-                "model": model,
-                "temperature": 0.1,
-                "max_tokens": 300,
-                "messages": [{"role": "user", "content": prompt}],
-            }
-        ).encode("utf-8")
+        body: dict = {
+            "model": model,
+            "temperature": 0.1,
+            "max_tokens": 300,
+            "messages": [{"role": "user", "content": prompt}],
+        }
+        # DeepSeek 推理模型（flash/pro）默认把 max_tokens 耗尽在 reasoning 上，
+        # 300 token 的小核验请求会拿不到正文；关闭 thinking 稳定且更省。
+        if "api.deepseek.com" in base:
+            body["thinking"] = {"type": "disabled"}
+        payload = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(
             base.rstrip("/") + "/chat/completions",
             data=payload,

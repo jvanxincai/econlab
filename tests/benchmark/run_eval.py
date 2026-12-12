@@ -217,14 +217,14 @@ def reference_artifacts() -> G.Artifacts:
 
 
 def make_llm_judge():
-    """真实 LLM 评审，默认走硅基流动 OpenAI 兼容端点。
+    """真实 LLM 评审，默认走 DeepSeek OpenAI 兼容端点（最省模型 deepseek-flash）。
 
     只覆盖主观成对比较（改写质量）：检索、数值、结构、忠实度、门禁都是事实核对，
     用代码评分器更稳定。实测模型会把合法派生数字误判为编造，故不让其判事实。
     可用 EVAL_LLM_BASE_URL / EVAL_LLM_MODEL / EVAL_LLM_API_KEY 覆盖；--no-llm 关闭。
     """
-    base = os.environ.get("EVAL_LLM_BASE_URL", "https://api.siliconflow.cn/v1")
-    model = os.environ.get("EVAL_LLM_MODEL", "deepseek-ai/DeepSeek-V3.2")
+    base = os.environ.get("EVAL_LLM_BASE_URL", "https://api.deepseek.com/v1")
+    model = os.environ.get("EVAL_LLM_MODEL", "deepseek-flash")
     key = os.environ.get("EVAL_LLM_API_KEY") or os.environ.get("LLM_API_KEY") or ""
     if not key:
         return None
@@ -238,11 +238,15 @@ def make_llm_judge():
         # judge 侧按「模型弃权」处理，该例回退确定性代理
         for attempt in range(2):
             try:
+                body = {"model": model, "temperature": 0, "max_tokens": max_tokens,
+                        "messages": [{"role": "user", "content": prompt}]}
+                # DeepSeek 推理模型需关 thinking，否则 token 耗尽在思维链、正文为空
+                if "api.deepseek.com" in base:
+                    body["thinking"] = {"type": "disabled"}
                 resp = httpx.post(
                     base.rstrip("/") + "/chat/completions",
                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                    json={"model": model, "temperature": 0, "max_tokens": max_tokens,
-                          "messages": [{"role": "user", "content": prompt}]},
+                    json=body,
                     timeout=120, trust_env=False,
                 )
                 resp.raise_for_status()

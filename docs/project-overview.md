@@ -50,7 +50,7 @@ econlab/
 1. **contracts**：锁定区（结果文件浮点数 + 真值 + 文件内差值 + 估计−真值差）、
    禁用词表（含「促进/抑制/推动/拉动」等强因果词）、来源策略（内置示例 vs 上传数据）
 2. **guard**：确定性门禁——禁用词、演示标注、数字核对（去注释后）、\cite 引用（多键支持）、因果表述
-3. **writer + integrate**：DeepSeek-V3.2 按章节改写（temperature 0.5），数字与 LaTeX 命令保真，
+3. **writer + integrate**：默认 deepseek-flash（可用 EVAL_GEN_MODEL 覆盖）按章节改写（temperature 0.5），数字与 LaTeX 命令保真，
    切章节 → 改写 → 写回 → 门禁；`ECONLAB_NO_LLM_WRITE=1` 可关闭
 
 ## 5. 运行产物与状态
