@@ -2,11 +2,9 @@
 
 > 一句研究问题 + 一份面板数据 → 一篇十几页、每个数字都可追溯、按标准期刊体例写作的实证论文（PDF / Word + Stata do）。
 
-econlab 是一个面向**应用微观计量**的研究 agent harness。正文采用「摘要 / 引言 / 文献述评 / 数据与变量 / 实证策略 / 基准结果 / 结论与政策含义」结构，分析性批注只留在网页「图表」卡片，不进论文正文。
+econlab 是一个面向**应用微观计量**的研究工作台。它不满足于只输出一段文本：从研究设计、面板整理、逐列估计，到保真门禁、期刊体例写作、PDF / Word / Stata do 导出，把整条计量流程做成一个可交互、可复现、可审计的流水线。
 
-系统强调完整链路落地：从**研究设计识别、面板整理、逐列估计、结果内容寻址，到保真门禁、期刊体例写作、PDF/Word/do 导出**，尽量把计量研究流程组织成一个可交互、可复现、可审计的工作台，而不是只输出一段文本的 LLM Demo。
-
-> **数据边界**：内置示例是固定种子的合成面板，只用于方法演示；真实选题的制度背景与领域文献无法从数据反推，系统不会编造引用或研究背景。
+论文正文按标准期刊体例组织（摘要 / 引言 / 文献述评 / 数据与变量 / 实证策略 / 基准结果 / 结论）；分析性批注只留在网页「图表」卡片，不进正文。
 
 ### 🔗 在线访问
 
@@ -16,8 +14,44 @@ econlab 是一个面向**应用微观计量**的研究 agent harness。正文采
 | 🐙 **GitHub 仓库** | https://github.com/jvanxincai/econlab |
 | 💻 本地启动 | 见下方「🚀 三十秒跑起来」，默认 `http://127.0.0.1:8765/` |
 
+### 📑 目录
+
+**先上手**
+- [📸 效果展示](#showcase) · [🚀 三十秒跑起来](#quickstart) · [⚡ 快速任务](#quicktask)
+
+**了解它能做什么**
+- [✨ 项目亮点](#highlights) · [📊 分析方案](#analysis) · [📄 论文结构与产物](#output)
+
+**看懂怎么实现**
+- [🏗️ 技术架构](#architecture) · [📁 项目结构](#structure) · [✍️ 写作层与保真门禁](#writing)
+
+**其他**
+- [🧪 测试与验证](#testing) · [📝 最近更新](#changelog) · [✅ 完成度](#status) · [⚠️ 边界](#limits) · [🌱 后续方向](#roadmap) · [🤝 参与协作](#contributing)
+
 ---
 
+<a id="showcase"></a>
+## 📸 效果展示
+
+**① 新建任务：把研究设计变成一篇可复核的论文**（表单设定 + 右侧研究蓝图 + 成果条）
+
+![新建任务界面](./assets/01-new-task.png)
+
+**② 论文 PDF：网页内直接预览成稿**（22 页，可下载 Word / Stata do）
+
+![论文 PDF 预览](./assets/02-paper-pdf.png)
+
+**③ 图表与分析：每张表图下面跟着一段可核对的分析文字**
+
+![图表与分析](./assets/03-tables.png)
+
+**④ 结果 JSON：每个系数、标准误、样本量、公式都可追溯**
+
+![结果 JSON](./assets/04-results-json.png)
+
+---
+
+<a id="changelog"></a>
 ## 📝 最近更新
 
 <details>
@@ -38,8 +72,11 @@ econlab 是一个面向**应用微观计量**的研究 agent harness。正文采
 
 </details>
 
+> **数据边界**：内置示例是固定种子的合成面板，只用于方法演示；真实选题的制度背景与领域文献无法从数据反推，系统不会编造引用或研究背景。
+
 ---
 
+<a id="highlights"></a>
 ## ✨ 项目亮点
 
 - 🧪 **两套研究设计**：面板回归（`kind=panel`）与双重差分（`kind=did`），两套界面、两条流水线。
@@ -53,6 +90,7 @@ econlab 是一个面向**应用微观计量**的研究 agent harness。正文采
 
 ---
 
+<a id="architecture"></a>
 ## 🏗️ 技术架构
 
 ### 技术栈
@@ -78,60 +116,23 @@ econlab 是一个面向**应用微观计量**的研究 agent harness。正文采
 | 写作层 | `writing/` | 保真门禁 + LLM 改写 + 文献检索工具调用 |
 | 文献层 | `literature/` | 主题检索、元数据核验、观点归属、中文主题英译 |
 
-### 系统数据流
+### 系统数据流：一条七步流水线
+
+从你填表到拿到论文，数据按下面七步走，每步的产出都是下一步的输入：
 
 ```mermaid
-flowchart TD
-    User(("研究者"))
-    Web["web/index.html<br/>单页工作台"]
-
-    subgraph Input["输入层"]
-        Brief["brief.py<br/>一句话 → Design"]
-        Design["design.py<br/>逐项研究设定"]
-    end
-
-    subgraph Core["编排层"]
-        Pipeline["pipeline.py<br/>按 design.kind 分流"]
-        Engine["core/ + exec/<br/>事件溯源 / 沙箱执行"]
-    end
-
-    subgraph Exec["计量执行层（.venv-analysis）"]
-        Prep["prepare_*.py<br/>整理面板"]
-        Est["estimate_*.py / run_all.py<br/>逐列估计"]
-        SDK["sdk/ emit<br/>唯一回传通道"]
-    end
-
-    subgraph Output["产出层"]
-        Results[("results/*.json<br/>内容寻址")]
-        Tables["report/ tables figures<br/>booktabs + 系数图"]
-        Writing["writing/ 写作层<br/>保真门禁 + LLM 改写"]
-        Lit["literature/ 检索核验<br/>OpenAlex / Crossref"]
-        TeX["main.tex"]
-        PDF["PDF / Word / Stata do"]
-    end
-
-    User --> Web
-    Web --> Brief --> Pipeline
-    Web --> Design --> Pipeline
-    Pipeline --> Engine --> Prep --> Est --> SDK --> Results
-    Results --> Tables --> Writing --> TeX --> PDF
-    Lit -.->|真实文献| Writing
-    PDF -.->|下载 / 预览| Web
-
-    classDef inNode fill:#eef2ff,stroke:#818cf8,color:#111;
-    classDef coreNode fill:#fefce8,stroke:#facc15,color:#111;
-    classDef execNode fill:#f0fdfa,stroke:#2dd4bf,color:#111;
-    classDef outNode fill:#f5f3ff,stroke:#a78bfa,color:#111;
-    classDef dataNode fill:#f0fdf4,stroke:#4ade80,color:#111;
-
-    class User,Web,Brief,Design inNode;
-    class Pipeline,Engine coreNode;
-    class Prep,Est,SDK execNode;
-    class Tables,Writing,Lit,TeX,PDF outNode;
-    class Results dataNode;
+flowchart LR
+    A["① 给出研究设计<br/>网页表单 / 一句话"] --> B["② 整理面板<br/>prepare_*.py"]
+    B --> C["③ 逐列估计<br/>estimate_*.py"]
+    C --> D["④ 存成结果 JSON<br/>results/*.json<br/>每个系数可溯源"]
+    D --> E["⑤ 渲染表格和图<br/>11 张表 + 3 张图"]
+    E --> F["⑥ 写成期刊体例<br/>保真门禁 + LLM 改写<br/>文献层按需检索核验"]
+    F --> G["⑦ 编译成稿<br/>PDF / Word / Stata do<br/>回到网页下载"]
 ```
 
-数据流路径：研究者在网页给出设计 → `brief.py` / `design.py` 形成 Design → `pipeline.py` 按 `kind` 分流 → 执行层整理面板并逐列估计 → SDK 把系数写入内容寻址的 `results/*.json` → 报告层渲染表格与图 → 写作层在保真门禁下改写为期刊体例（文献层按需检索核验）→ 编译出 PDF / Word / Stata do → 回到网页下载或预览。
+一句话记住：**设计 → 整理 → 估计 → 存结果 → 出图表 → 写正文 → 成 PDF**。中间任何一步的数字都来自 `results/*.json`，写作层只负责把数字"翻译"成期刊语言，不能自己编——越界就被保真门禁挡回原稿。
+
+> 想深入每一层用了哪些文件，见上面的「核心架构分层」表。
 
 ### 两种研究设计，两条流水线
 
@@ -166,6 +167,7 @@ python -m venv .venv-analysis
 
 ---
 
+<a id="structure"></a>
 ## 📁 项目结构
 
 ```text
@@ -196,6 +198,7 @@ econlab/
 
 ---
 
+<a id="quickstart"></a>
 ## 🚀 三十秒跑起来
 
 双击 **`启动网页.bat`**（macOS/Linux 用 `bash start.sh`），浏览器打开 `http://127.0.0.1:8765/`。启动脚本会自动设置 `PYTHONPATH` 并调用 `.venv` 的解释器；若 `.venv` 缺失，按「技术架构 → 环境重建」恢复。
@@ -222,6 +225,7 @@ econlab/
 
 ---
 
+<a id="quicktask"></a>
 ## ⚡ 快速任务：先看清数据长什么样，再决定怎么建模
 
 顶部「快速任务」标签页不写论文，只出**图表 + 一段文字分析**，用来在动笔前把数据摸一遍。
@@ -234,6 +238,7 @@ econlab/
 
 ---
 
+<a id="analysis"></a>
 ## 📊 分析方案：三层，必做的自动跑，选择性的按需勾
 
 **第一层：必做（不勾也在）**
@@ -294,6 +299,7 @@ econlab/
 
 ---
 
+<a id="output"></a>
 ## 📄 论文结构与产物
 
 ### 论文结构（面板回归，全勾时）
@@ -347,6 +353,7 @@ econlab/
 
 ---
 
+<a id="writing"></a>
 ## ✍️ 文字质量：写作层与保真门禁
 
 论文文字不再是纯模板拼接：`src/econlab/writing/` 在 compose 之后、编译之前插入一层**证据约束下的写作层**（默认开启，需 LLM 密钥；无密钥自动回退模板，不阻塞）：
@@ -360,6 +367,7 @@ econlab/
 
 ---
 
+<a id="testing"></a>
 ## 🧪 测试与验证
 
 ### 单元测试
@@ -385,6 +393,7 @@ econlab/
 
 ---
 
+<a id="status"></a>
 ## ✅ 当前完成度
 
 - ✅ **两套研究设计**：面板回归与 DID 两条流水线，界面与估计脚本分离。
@@ -399,6 +408,7 @@ econlab/
 
 ---
 
+<a id="limits"></a>
 ## ⚠️ 当前边界
 
 - 识别策略是"固定效应 + 条件独立假设"，外加一套可选的干净 DID（处理组列 × 政策年）。RDD、交错采纳（staggered）的事件研究**还没做**。2SLS 出现在稳健性检验里，系数进表 8，识别检验单列一张表 4s（Anderson 规范相关性 LM 检验不可识别、Cragg–Donald Wald F 判弱工具，临界值用 Stock–Yogo 10% 最大 IV 偏差的 16.38）；但工具变量多于一个时真正的 CD 是最小特征值，本工具只能给单工具情形的解析值，多工具时该行**留空**并在表注里写明"需用 `ivreg2` 复核"，不编数。正文的识别讨论仍按固定效应写法组织。
@@ -414,6 +424,7 @@ econlab/
 
 ---
 
+<a id="roadmap"></a>
 ## 🌱 后续优化方向
 
 - 🚧 **交错采纳 DID**：接入 Callaway–Sant'Anna 估计与相应的事件研究、安慰剂重抽逻辑。
@@ -426,6 +437,7 @@ econlab/
 
 ---
 
+<a id="contributing"></a>
 ## 🤝 参与协作
 
 多人开发请先看 [CONTRIBUTING.md](CONTRIBUTING.md)：环境搭建、分支命名、提交规范、PR 要求与数据合规。
