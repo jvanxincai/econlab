@@ -1020,8 +1020,17 @@ def make_writer(*, enabled: bool = True) -> Any | None:
             review_items = (review_items + "\n" + extra).strip()
         if review_items:
             try:
+                # 复审稿最容易丢的就是 [[KEEPn]]：复审 prompt 不像首轮那样
+                # 显式带本章占位标记数量。这里补上，避免复审稿因丢标记被拒，
+                # 让整节停在首轮稿（首轮已过保真，质量远好于模板原稿）。
+                n_keep = len(re.findall(r"\[\[KEEP\d+\]\]", main_text))
+                keep_hint = (
+                    f"\n6. 本章改写稿含 {n_keep} 个 [[KEEPn]] 占位标记，"
+                    "必须原样全部保留：数量、顺序、写法都不变，一个都不能丢；"
+                    if n_keep else ""
+                )
                 review_prompt = REVIEW_PROMPT.format(
-                    findings=review_items,
+                    findings=review_items + keep_hint,
                     draft=out[:12000], retry_note="",
                 )
                 revised = _drop_hallucinated_keeps(_llm_complete(
@@ -1032,7 +1041,7 @@ def make_writer(*, enabled: bool = True) -> Any | None:
                 # 只有**硬**保真错误才拒绝复审稿；软问题（风格、截断）允许留在复审稿里，
                 # 因为复审稿整体质量高于第一遍稿，整节丢弃反而更差。
                 if revise_note is not None and not revise_note.startswith("SOFT:"):
-                    note = f"LLM 改写通过；复审稿未过保真，保留原稿（{revise_note}）"
+                    note = f"LLM 改写通过；复审稿未过保真，保留首轮稿（{revise_note}）"
                 else:
                     after = audit_ai(revised)
                     # 采纳条件：分数提升「或」问题条数减少「或」软问题被清掉。
@@ -1049,7 +1058,7 @@ def make_writer(*, enabled: bool = True) -> Any | None:
                                 f"({before['score']}→{after['score']}，"
                                 f"{len(before['findings'])}→{len(after['findings'])} 条)")
                     else:
-                        note = (f"LLM 改写通过；复审未改进，保留原稿 "
+                        note = (f"LLM 改写通过；复审未改进，保留首轮稿 "
                                 f"({before['score']}→{after['score']})")
             except Exception as exc:
                 note = f"LLM 改写通过；复审跳过（{type(exc).__name__}）"
