@@ -116,18 +116,62 @@ econlab 是一个面向**应用微观计量**的研究工作台。它不满足�
 | 写作层 | `writing/` | 保真门禁 + LLM 改写 + 文献检索工具调用 |
 | 文献层 | `literature/` | 主题检索、元数据核验、观点归属、中文主题英译 |
 
-### 系统数据流：一条七步流水线
+### 系统数据流
 
-从你填表到拿到论文，数据按下面七步走，每步的产出都是下一步的输入：
+从你在网页填表到拿到论文，数据按下面这条链路流转（虚线是结果回流到网页）：
 
 ```mermaid
-flowchart LR
-    A["① 给出研究设计<br/>网页表单 / 一句话"] --> B["② 整理面板<br/>prepare_*.py"]
-    B --> C["③ 逐列估计<br/>estimate_*.py"]
-    C --> D["④ 存成结果 JSON<br/>results/*.json<br/>每个系数可溯源"]
-    D --> E["⑤ 渲染表格和图<br/>11 张表 + 3 张图"]
-    E --> F["⑥ 写成期刊体例<br/>保真门禁 + LLM 改写<br/>文献层按需检索核验"]
-    F --> G["⑦ 编译成稿<br/>PDF / Word / Stata do<br/>回到网页下载"]
+flowchart TD
+    User(("研究者"))
+
+    subgraph Frontend["Frontend · web/index.html"]
+        direction TB
+        FE1["新建任务 / 快速任务"]
+        FE2["api 调用"]
+        FE1 --> FE2
+    end
+
+    subgraph Backend["Backend · FastAPI"]
+        direction TB
+        BE1["app.py<br/>接口 + SSE 推送"]
+        BE2["pipeline.py<br/>按 design.kind 分流"]
+        BE1 --> BE2
+
+        subgraph Exec["计量执行 · .venv-analysis"]
+            direction TB
+            EX1["prepare_*.py<br/>整理面板"]
+            EX2["estimate_*.py<br/>逐列估计"]
+            EX3["sdk/ emit<br/>系数回传通道"]
+            EX1 --> EX2 --> EX3
+        end
+        BE2 --> EX1
+    end
+
+    subgraph Output["产出层"]
+        direction TB
+        OT1[("results/*.json<br/>内容寻址")]
+        OT2["report/ 表格与图"]
+        OT3["writing/ 保真门禁 + LLM 改写"]
+        OT4["main.tex → PDF / Word / do"]
+        OT1 --> OT2 --> OT3 --> OT4
+    end
+
+    User --> FE1
+    FE2 --> BE1
+    EX3 --> OT1
+    OT4 -.->|下载 / 预览| FE1
+
+    classDef uiNode fill:#eef2ff,stroke:#6366f1,color:#111;
+    classDef apiNode fill:#fef2f2,stroke:#ef4444,color:#111;
+    classDef execNode fill:#f0fdfa,stroke:#14b8a6,color:#111;
+    classDef outNode fill:#fefce8,stroke:#eab308,color:#111;
+    classDef dataNode fill:#f0fdf4,stroke:#22c55e,color:#111;
+
+    class User,FE1,FE2 uiNode;
+    class BE1,BE2 apiNode;
+    class EX1,EX2,EX3 execNode;
+    class OT2,OT3,OT4 outNode;
+    class OT1 dataNode;
 ```
 
 一句话记住：**设计 → 整理 → 估计 → 存结果 → 出图表 → 写正文 → 成 PDF**。中间任何一步的数字都来自 `results/*.json`，写作层只负责把数字"翻译"成期刊语言，不能自己编——越界就被保真门禁挡回原稿。
