@@ -532,6 +532,27 @@ h3.sub { font-family: var(--mono); font-size: 9.5px; letter-spacing: .12em; colo
 .hint { color: var(--muted); font-size: 12.5px; line-height: 1.75; max-width: 800px; }
 .hint code { font-family: var(--mono); background: #eee8dc; padding: 1px 5px; border-radius: 4px; font-size: 11px; }
 
+/* ---------- literature toolkit ---------- */
+.lit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; max-width: 940px; }
+.lit-grid .full { grid-column: 1 / -1; }
+.lit-grid textarea { resize: vertical; }
+.lit-opts { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 4px 0; }
+.lit-opts .ms-item { padding: 3px 0; }
+.lit-actions { display: flex; align-items: center; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+.lit-Card { border: 1px solid var(--line); border-radius: 9px; padding: 14px 16px; margin-top: 14px; background: #fff; max-width: 1120px; }
+.lit-summary { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.lit-summary .chip { font-size: 12.5px; }
+.lit-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.lit-table th, .lit-table td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.lit-table th { color: var(--muted); font-weight: 600; font-size: 11.5px; background: var(--panel); }
+.lit-table td.src { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.lit-badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+.lit-badge.ok { background: #ecfdf5; color: var(--ok); }
+.lit-badge.warn { background: #fffbeb; color: var(--warn); }
+.lit-badge.err { background: #fef2f2; color: var(--err); }
+.lit-bib { background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px; font-family: var(--mono); font-size: 11px; line-height: 1.6; max-height: 280px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+.lit-sub { font-family: var(--mono); font-size: 10px; letter-spacing: .12em; color: #8a8375; text-transform: uppercase; margin: 4px 0 10px; }
+
 /* ---------- quick task ---------- */
 .quickbar {
   /* 不能 overflow:hidden：自绘数据源菜单是这里的绝对定位子元素，
@@ -863,6 +884,7 @@ pre.json::selection { background: #3c5a4c; }
       <button data-pane="paper">论文 PDF</button>
       <button data-pane="tables">图表</button>
       <button data-pane="results">结果 JSON</button>
+      <button data-pane="literature">文献检索</button>
       <button data-pane="about">说明</button>
     </nav>
 
@@ -1261,6 +1283,47 @@ pre.json::selection { background: #3c5a4c; }
       <div class="pane-head"><div><div class="kicker">EVIDENCE LEDGER</div><h2>结果 JSON</h2></div><p>系数、标准误、p 值、样本量、公式与内容哈希。</p></div>
       <p class="hint">每张表的原始估计结果。正文中的数字全部来自这些文件。</p>
       <pre class="json" id="results">（尚未运行）</pre>
+    </div>
+
+    <div class="pane pad" id="pane-literature">
+      <div class="pane-head">
+        <div><div class="kicker">LITERATURE TOOLKIT</div><h2>文献检索与核验</h2></div>
+        <p>按研究主题检索真实文献、核验元数据，导出可粘贴的 bibitem；中文主题自动转英以提升召回。</p>
+      </div>
+
+      <div class="lit-grid">
+        <div class="field full">
+          <label for="lit-topics">检索主题（每行一个；留空则从下方所选运行的题目/关键词自动抽取）</label>
+          <textarea id="lit-topics" rows="3" placeholder="合作研发&#10;创新质量&#10;聚类稳健标准误"></textarea>
+        </div>
+        <div class="field">
+          <label for="lit-run">从已有运行抽取主题（可选）</label>
+          <select id="lit-run"><option value="">— 不使用运行 —</option></select>
+        </div>
+        <div class="field">
+          <label for="lit-per">每个主题取几条候选</label>
+          <input id="lit-per" type="number" value="5" min="1" max="10" />
+        </div>
+        <div class="field full">
+          <label>选项</label>
+          <div class="lit-opts">
+            <label class="ms-item"><input type="checkbox" id="lit-translate" checked /><span>中文主题转英文检索词</span></label>
+            <label class="ms-item"><input type="checkbox" id="lit-verify" checked /><span>元数据核验（作者/年份/期刊/卷期）</span></label>
+            <label class="ms-item"><input type="checkbox" id="lit-crossref" checked /><span>启用 Crossref 作为降级数据源</span></label>
+            <label class="ms-item"><input type="checkbox" id="lit-attribution" /><span>观点归属核验（需所选运行已生成论文 + LLM 密钥）</span></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="lit-actions">
+        <button class="primary" id="lit-search" type="button">检索并核验</button>
+        <button class="ghost small" id="lit-fill-topics" type="button">填入所选运行的主题</button>
+        <span class="chip" id="lit-status">就绪</span>
+      </div>
+      <p class="hint" id="lit-note">能力状态读取中…</p>
+      <p class="hint" id="lit-preview" style="display:none"></p>
+
+      <div id="lit-out" style="margin-top:14px"></div>
     </div>
 
     <div class="pane pad" id="pane-about">
@@ -3670,8 +3733,210 @@ updateFormula = function() {
   updateBlueprint();
 };
 
+/* ---------------- 文献检索 / 核验 / 观点归属 ---------------- */
+function litSetStatus(text, cls) {
+  const s = $("#lit-status");
+  if (!s) return;
+  s.textContent = text;
+  s.className = "chip" + (cls ? " " + cls : "");
+}
+
+async function initLiterature() {
+  try {
+    const r = await fetch("/api/literature/status");
+    if (!r.ok) throw new Error("status " + r.status);
+    const d = await r.json();
+    const keyHint = d.llm_key_set ? "观点归属核验可用" : "未检测到 LLM 密钥，观点归属核验将降级为无法判定";
+    $("#lit-note").textContent =
+      `数据源：${(d.sources || []).join(" / ")} · 术语映射 ${d.term_map_size || 0} 条 · ${keyHint}。`;
+    // 复用运行列表填充下拉，避免重复请求
+    const rr = await fetch("/api/runs");
+    const runs = (await rr.json()).runs || [];
+    const sel = $("#lit-run");
+    runs.forEach((x) => {
+      const o = document.createElement("option");
+      o.value = x.run_id;
+      o.textContent = x.run_id + (x.has_pdf ? "（有论文）" : "");
+      sel.appendChild(o);
+    });
+  } catch (e) {
+    $("#lit-note").textContent = "能力状态读取失败：" + (e.message || e);
+  }
+}
+
+async function fillLitTopics() {
+  const runId = $("#lit-run").value;
+  if (!runId) { $("#lit-note").textContent = "请先选择一个运行。"; return; }
+  try {
+    const r = await fetch("/api/literature/topics?run_id=" + encodeURIComponent(runId));
+    if (!r.ok) throw new Error((await r.json()).detail || ("HTTP " + r.status));
+    const d = await r.json();
+    const useEn = $("#lit-translate").checked && d.translated && d.translated.length;
+    const list = useEn ? d.translated : d.topics;
+    $("#lit-topics").value = (list || []).join("\n");
+    const pv = $("#lit-preview");
+    pv.style.display = "block";
+    pv.innerHTML = "<b>抽取主题：</b>" + escHtml((d.topics || []).join(" / ")) +
+      (useEn ? "<br><b>英译后：</b>" + escHtml((d.translated || []).join(" / ")) : "");
+  } catch (e) {
+    $("#lit-note").textContent = "抽取主题失败：" + (e.message || e);
+  }
+}
+
+function litBadge(status) {
+  if (status === "verified") return '<span class="lit-badge ok">已核验</span>';
+  if (status === "suspect") return '<span class="lit-badge warn">疑似不符</span>';
+  if (status === "supported" || status === "partial") return '<span class="lit-badge ok">' + escHtml(status) + "</span>";
+  if (status === "unsupported") return '<span class="lit-badge err">未支持</span>';
+  return '<span class="lit-badge warn">' + escHtml(status || "未核验") + "</span>";
+}
+
+function renderLiterature(d) {
+  const out = $("#lit-out");
+  const v = d.verification || {};
+  const sum = v.summary || {};
+  const parts = [];
+  const pv = $("#lit-preview");
+  if (d.search_terms && d.search_terms.length) {
+    pv.style.display = "block";
+    pv.innerHTML = "<b>实际检索词：</b>" + escHtml(d.search_terms.join(" / "));
+  }
+
+  parts.push(`<div class="lit-Card">
+    <div class="lit-summary">
+      <span class="chip">候选 ${d.count || 0}</span>
+      <span class="chip ok">核验通过 ${d.verified_count || 0}</span>
+      <span class="chip">已匹配 ${sum.verified || 0}</span>
+      <span class="chip">疑似 ${sum.suspect || 0}</span>
+      <span class="chip">未找到 ${sum.not_found || 0}</span>
+      ${sum.unverified ? `<span class="chip err">未核验 ${sum.unverified}</span>` : ""}
+    </div>
+    <div class="lit-sub">候选文献与元数据核验</div>`);
+
+  const hits = d.hits || [];
+  if (hits.length) {
+    parts.push('<table class="lit-table"><thead><tr><th>状态</th><th>文献</th><th>年份</th><th>来源</th></tr></thead><tbody>');
+    hits.forEach((h) => {
+      const st = (h.status || "").toLowerCase();
+      const title = escHtml(h.title || "(无标题)");
+      const auth = escHtml((h.authors || []).slice(0, 3).join(", "));
+      const jrn = escHtml(h.journal || "");
+      const cite = String(h.year || "") + (jrn ? " · " + jrn : "");
+      parts.push(`<tr>
+        <td>${litBadge(st)}</td>
+        <td>${title}<br><span class="muted">${auth}</span></td>
+        <td>${escHtml(cite)}</td>
+        <td class="src">${escHtml(h.source || h.topic || "")}</td>
+      </tr>`);
+    });
+    parts.push("</tbody></table>");
+  } else {
+    parts.push('<p class="hint">没有检索到候选文献。可能是主题过窄、网络限流或数据源暂不可用。</p>');
+  }
+  parts.push("</div>");
+
+  // 观点归属核验（可选）
+  if (d.attribution && d.attribution.results && d.attribution.results.length) {
+    const as = d.attribution.summary || {};
+    parts.push(`<div class="lit-Card">
+      <div class="lit-summary">
+        <span class="chip">引用 ${as.total || 0}</span>
+        <span class="chip ok">支持 ${as.supported || 0}</span>
+        <span class="chip">部分 ${as.partial || 0}</span>
+        <span class="chip err">未支持 ${as.unsupported || 0}</span>
+        <span class="chip">无法判定 ${as.undetermined || 0}</span>
+      </div>
+      <div class="lit-sub">正文观点归属核验（摘要级信号，非终审结论）</div>
+      <table class="lit-table"><thead><tr><th>判定</th><th>引用句</th><th>理由</th></tr></thead><tbody>`);
+    d.attribution.results.forEach((r) => {
+      parts.push(`<tr>
+        <td>${litBadge((r.verdict || "").toLowerCase())}</td>
+        <td>${escHtml((r.sentence || "").slice(0, 160))}<br><span class="muted">${escHtml(r.key || "")}</span></td>
+        <td>${escHtml(r.reason || "")}</td>
+      </tr>`);
+    });
+    parts.push("</tbody></table></div>");
+  }
+
+  // 可粘贴的 bibitem
+  parts.push(`<div class="lit-Card">
+    <div class="lit-sub">已核验通过的 bibitem（可粘贴替换参考文献表）</div>
+    <pre class="lit-bib" id="lit-bib">${escHtml(d.bibtex || "(无)")}</pre>
+    <div style="margin-top:10px">
+      <button class="ghost small" id="lit-copy" type="button">复制 bibitem</button>
+      <button class="ghost small" id="lit-dl" type="button">下载 .bib.tex</button>
+    </div>
+  </div>`);
+
+  parts.push(`<p class="hint">${escHtml(d.note || "")}</p>`);
+  out.innerHTML = parts.join("");
+
+  const txt = d.bibtex || "";
+  const copyBtn = $("#lit-copy");
+  if (copyBtn) copyBtn.onclick = async () => {
+    try { await navigator.clipboard.writeText(txt); litSetStatus("已复制", "ok"); }
+    catch (e) { litSetStatus("复制失败，请手动选择", "err"); }
+  };
+  const dlBtn = $("#lit-dl");
+  if (dlBtn) dlBtn.onclick = () => {
+    const blob = new Blob([txt], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "literature_candidates.bib.tex";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+}
+
+async function runLiteratureSearch() {
+  const btn = $("#lit-search");
+  const topics = $("#lit-topics").value.split("\n").map((x) => x.trim()).filter(Boolean);
+  const runId = $("#lit-run").value || null;
+  if (!topics.length && !runId) {
+    $("#lit-note").textContent = "请填写至少一个检索主题，或选择一个运行以自动抽取主题。";
+    return;
+  }
+  btn.disabled = true;
+  litSetStatus("检索中…", "run");
+  $("#lit-out").innerHTML = '<div class="lit-Card"><p class="hint">正在检索外部文献库并逐条核验，可能需要 30–60 秒，请勿关闭页面…</p></div>';
+  try {
+    const payload = {
+      topics,
+      run_id: runId,
+      per_topic: Number($("#lit-per").value) || 5,
+      translate: $("#lit-translate").checked,
+      verify: $("#lit-verify").checked,
+      use_crossref: $("#lit-crossref").checked,
+      attribution: $("#lit-attribution").checked,
+    };
+    const r = await fetch("/api/literature/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || ("HTTP " + r.status));
+    renderLiterature(d);
+    litSetStatus("完成", "ok");
+  } catch (e) {
+    $("#lit-out").innerHTML = '<div class="lit-Card"><p class="hint" style="color:#b91c1c">检索失败：' + escHtml(e.message || e) + "</p></div>";
+    litSetStatus("失败", "err");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function wireLiterature() {
+  const btn = $("#lit-search");
+  if (!btn) return;
+  btn.onclick = runLiteratureSearch;
+  $("#lit-fill-topics").onclick = fillLitTopics;
+  initLiterature();
+}
+
 (async function boot() {
   setupQuickVoice();
+  wireLiterature();
   loadQuickSources();
   loadRuns();
   try {

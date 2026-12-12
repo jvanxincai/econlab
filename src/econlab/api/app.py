@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from .. import asr, datasets, orchestrator, pipeline, quick
+from ..api import literature_api
 from ..brief import parse_brief
 from ..design import Design
 
@@ -536,3 +537,59 @@ def file(run_id: str, path: str) -> FileResponse:
     # 不给 filename：否则 Starlette 会加 Content-Disposition: attachment，
     # 页面上的 <img> 会变成「一打开就下载」。PNG 由后缀自动推断为 image/png。
     return FileResponse(target)
+
+
+# ---------------------------------------------------------------------------
+# 文献检索 / 核验 / 观点归属：能力已实现在 literature 模块，这里只做 HTTP 暴露。
+# 检索会触发外部 API 且耗时，统一放进线程池执行，避免阻塞事件循环。
+# ---------------------------------------------------------------------------
+
+@app.get("/api/literature/status")
+def literature_status() -> dict:
+    return literature_api.status()
+
+
+@app.get("/api/literature/topics")
+def literature_topics(run_id: str) -> dict:
+    """从已有运行的 study/design 抽取检索主题（附英译预览）。"""
+    try:
+        return literature_api.topics_for_run(run_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+class LiteratureSearchRequest(BaseModel):
+    topics: list[str] = []
+    run_id: str | None = None
+    per_topic: int = 5
+    translate: bool = True
+    use_crossref: bool = True
+    verify: bool = True
+    attribution: bool = False
+
+
+@app.post("/api/literature/search")
+async def literature_search(req: LiteratureSearchRequest) -> dict:
+    """检索候选 → 元数据核验 → bibitem；可选观点归属核验。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    loop = asyncio.get_running_loop()
+
+    def _work() -> dict:
+        return literature_api.run_search(
+            topics=req.topics,
+            run_id=req.run_id,
+            per_topic=req.per_topic,
+            translate=req.translate,
+            use_crossref=req.use_crossref,
+            do_verify=req.verify,
+            do_attribution=req.attribution,
+        )
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return await loop.run_in_executor(pool, _work)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
