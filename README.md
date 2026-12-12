@@ -178,6 +178,30 @@ flowchart TD
 
 > 想深入每一层用了哪些文件，见上面的「核心架构分层」表。
 
+### 计量分析流程
+
+这一步完全离线、不联网：输入面板数据，逐列跑出系数，存成内容寻址的结果 JSON。圆柱是数据，方框是脚本。
+
+```mermaid
+flowchart TD
+    subgraph Offline["Offline · 本地计量分析"]
+        direction TB
+        D1[("data<br/>内置示例 / 上传的 CSV·DTA·XLSX")]
+        S1["prepare_generic.py / prepare_panel.py<br/>读取 · 转换 · 整理面板"]
+        D2[("data/panel.csv<br/>标准化分析面板")]
+        S2["estimate_generic.py / run_all.py<br/>逐列估计 · 稳健性 · 机制"]
+        D3[("results/*.json<br/>系数 / 标准误 / 样本量")]
+        D1 --> S1 --> D2 --> S2 --> D3
+    end
+
+    classDef dataNode fill:#fffbeb,stroke:#eab308,color:#111;
+    classDef scriptNode fill:#ffffff,stroke:#eab308,color:#111;
+    class D1,D2,D3 dataNode;
+    class S1,S2 scriptNode;
+```
+
+这份 `results/*.json` 就是后面写作层的**唯一数字来源**：论文正文里每个系数都从这里读，不手写、不编造。
+
 ### 两种研究设计，两条流水线
 
 | 设计 | 你在页面上给什么 | 出什么 |
