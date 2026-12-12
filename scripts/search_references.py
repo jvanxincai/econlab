@@ -24,9 +24,13 @@ sys.path.insert(0, str(ROOT / "src"))
 from econlab.literature import (  # noqa: E402
     SearchHit,
     hits_to_bibliography,
+    parse_bibliography,
     search_topics,
     topics_from_run,
+    translate_topics,
+    verify_attribution,
     verify_bibliography,
+    write_attribution_report,
 )
 
 STATUS_LABEL = {
@@ -68,6 +72,9 @@ def main() -> int:
     ap.add_argument("--cache", help="检索缓存 JSON 路径")
     ap.add_argument("--per-topic", type=int, default=5, help="每主题候选数（默认 5）")
     ap.add_argument("--no-crossref", action="store_true", help="仅用 OpenAlex")
+    ap.add_argument("--no-translate", action="store_true", help="不把中文主题英译（默认英译以提升召回）")
+    ap.add_argument("--attribution", action="store_true", help="同时核验正文观点是否出自文献（需 LLM，可能较慢）")
+    ap.add_argument("--tex", help="main.tex 路径；--attribution 时用于抽取正文引用句")
     args = ap.parse_args()
 
     if args.topics:
@@ -82,15 +89,23 @@ def main() -> int:
     if not topics:
         raise SystemExit("未抽取到任何检索主题，请用 --topics 指定。")
 
-    print(f"[search] {len(topics)} 个主题：{topics[:3]}{' ...' if len(topics) > 3 else ''}")
+    print(f"[search] {len(topics)} 个原始主题：{topics[:3]}{' ...' if len(topics) > 3 else ''}")
+    if not args.no_translate:
+        en_topics = translate_topics(topics)
+        print(f"[search] 英译后：{en_topics[:3]}{' ...' if len(en_topics) > 3 else ''}")
+        topics = en_topics
+    if not topics:
+        raise SystemExit("英译后无有效主题，请用 --topics 传英文主题或 --no-translate。")
     hits = search_topics(
         topics,
         per_topic=args.per_topic,
         cache_path=args.cache,
         use_crossref=not args.no_crossref,
+        translate=False,  # 脚本里已显式英译，避免二次翻译
     )
     print(f"[search] 去重后 {len(hits)} 条候选，接核验器…")
 
+    attr_report = None  # 观点核验报告；--attribution 时填充
     report = verify_bibliography([h.entry for h in hits], use_crossref=not args.no_crossref)
     status_by_key = {r["key"]: r for r in report.results}
 
@@ -111,6 +126,7 @@ def main() -> int:
                 "hits": [h.to_dict() for h in hits],
                 "verification": report.to_dict(),
                 "verified_keys": [h.entry.key for h in verified_hits],
+                "attribution": attr_report.to_dict() if attr_report else None,
             },
             ensure_ascii=False, indent=2,
         ) + "\n",
@@ -120,12 +136,35 @@ def main() -> int:
     bib_path = Path(str(out) + ".bib.tex")
     bib_path.write_text(hits_to_bibliography(verified_hits), encoding="utf-8")
 
+    # ---- 观点归属核验（可选）：正文观点是否真出自所引文献 ----
+    if args.attribution:
+        tex_path = Path(args.tex) if args.tex else None
+        if tex_path is None:
+            runs = sorted((ROOT / "runs").glob("*/paper/main.tex"),
+                          key=lambda p: p.stat().st_mtime, reverse=True)
+            tex_path = runs[0] if runs else None
+        if not tex_path or not tex_path.exists():
+            print("[attribution] 未找到 main.tex，跳过观点核验")
+        else:
+            print(f"[attribution] 从 {tex_path} 抽取正文引用句并核验观点（需 LLM，请稍候）…")
+            entries = parse_bibliography(tex_path.read_text(encoding="utf-8"))
+            attr_report = verify_attribution(
+                tex_path.read_text(encoding="utf-8"), entries,
+                cache_path=str(out) + ".abstract_cache.json",
+            )
+            a = attr_report.summary
+            print(f"[attribution] 支持 {a['supported']} / 部分 {a['partial']} / "
+                  f"未支持 {a['unsupported']} / 无法判定 {a['undetermined']}")
+            write_attribution_report(attr_report, str(out) + ".attribution.json")
+
     counts = report.summary
     print(f"[verify] 匹配 {counts['verified']} / 疑似 {counts['suspect']} / "
           f"未找到 {counts['not_found']} / 未能核验 {counts['unverified']}")
     print(f"[out] {out.with_suffix('.json')}")
     print(f"[out] {out.with_suffix('.md')}")
     print(f"[out] {bib_path}（{len(verified_hits)} 条核验通过）")
+    if attr_report:
+        print(f"[out] {Path(str(out) + '.attribution.json')}（观点归属核验）")
     return 0
 
 

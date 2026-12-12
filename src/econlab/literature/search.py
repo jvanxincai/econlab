@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .verify import OPENALEX_SEARCH, CROSSREF_SEARCH, USER_AGENT, BibEntry, HttpClient, UrllibClient
+from .terms import translate_topic
 
 REQUEST_INTERVAL = 0.12
 
@@ -336,9 +337,17 @@ def search_topics(
     use_crossref: bool = True,
     per_topic: int = DEFAULT_PER_TOPIC,
     interval: float = REQUEST_INTERVAL,
+    translate: bool = True,
 ) -> list[SearchHit]:
-    """对多个主题检索候选并去重。缓存命中则跳过网络。"""
+    """对多个主题检索候选并去重。缓存命中则跳过网络。
+
+    translate=True 时把中文主题按学术术语表英译后再检索——OpenAlex 的
+    中文期刊覆盖弱，但英文关键词能召回同一研究主题的英文文献。
+    """
     client = client or UrllibClient()
+    if translate:
+        topics = [translate_topic(t) for t in topics]
+        topics = [t for t in topics if t]
     cache: dict[str, Any] = {}
     if cache_path and Path(cache_path).exists():
         try:
