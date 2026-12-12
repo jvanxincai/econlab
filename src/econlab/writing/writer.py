@@ -729,6 +729,8 @@ def make_writer(*, enabled: bool = True) -> Any | None:
     """返回 writer(sections, study, plan) -> WriteResult；无密钥时 None。"""
     if not enabled:
         return None
+    from ..local_config import load_local_env
+    load_local_env()
     base = os.environ.get("EVAL_LLM_BASE_URL", "https://api.deepseek.com/v1")
     model = os.environ.get("EVAL_GEN_MODEL") or os.environ.get("EVAL_LLM_MODEL", "deepseek-flash")
     # 写作层温度默认低于评测生成层：改写是保真任务，合规率优先于多样性
@@ -979,8 +981,13 @@ def make_writer(*, enabled: bool = True) -> Any | None:
                                           temperature=temperature)
                 out = _drop_hallucinated_keeps(draft, main_text)
             except Exception as exc:
-                note = f"LLM 失败回退：{type(exc).__name__}"
+                # HTTPError 里带上状态码，便于区分限流(429)/额度(402)/鉴权(401)。
+                code = getattr(exc, "code", None)
+                note = f"LLM 失败回退：{type(exc).__name__}" + (f"({code})" if code else "")
                 if attempt < 2:
+                    if code in (429, 402, 503):  # 限流/暂时不可用：退避后再试
+                        import time as _time
+                        _time.sleep(2 * (attempt + 1))
                     continue
                 return back(note)
             note = fidelity_ok(out)
@@ -1069,7 +1076,10 @@ def make_writer(*, enabled: bool = True) -> Any | None:
             return call_one(label, text, policy, plan, is_truth_benchmark,
                             labels_universe, tool_state=state)
 
-        with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as pool:
+        # 并发度可配：低余额/按量付费账户高并发易触发 429。默认 2 稳健优先，
+        # 有余量的账户可用 EVAL_WRITE_WORKERS 提高。
+        workers = max(1, int(os.environ.get("EVAL_WRITE_WORKERS", "2")))
+        with ThreadPoolExecutor(max_workers=min(workers, len(jobs))) as pool:
             revs = list(pool.map(_run, zip(jobs, tool_states)))
         # 汇总：只有正文改写稿里真正出现的工具键才补进参考文献表。
         # 未被采纳的（模型检索了但没用）不写入，避免文末出现悬空文献。

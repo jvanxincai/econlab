@@ -36,3 +36,6 @@ Thumbs.db
 
 # WorkBuddy 工作区内部数据（日志/缓存），不入公开仓库
 .workbuddy/
+
+# 本地 LLM 密钥（绝不入库）
+.env.local

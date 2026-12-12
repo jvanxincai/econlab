@@ -194,7 +194,9 @@ LLMClient = Callable[[str], str]
 
 
 def _make_llm_client() -> LLMClient | None:
-    """从环境变量构造 LLM 客户端；无密钥返回 None。"""
+    """从环境变量/本地配置构造 LLM 客户端；无密钥返回 None。"""
+    from ..local_config import load_local_env
+    load_local_env()
     key = os.environ.get("EVAL_LLM_API_KEY") or os.environ.get("LLM_API_KEY") or ""
     if not key:
         return None
