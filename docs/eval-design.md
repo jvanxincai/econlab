@@ -1,4 +1,4 @@
-# econlab 评测设计（100 条测试集）
+# econlab 评测设计（110 条测试集）
 
 ## 0. 评测对象与术语映射
 
@@ -240,15 +240,18 @@ econlab/
 └── tests/benchmark/               # 110 条测试集 + 评测器
 ```
 
-## 8. 真实运行结果（2026-12-07）
+## 8. 真实运行结果（2026-12-10）
 
-已按上述设计真实跑完三轮（每轮独立临时目录执行数据生成 → 估计 → 写作）：
-`--validate` 评分器方向 100/100；总分 **97.4 / 100**，pass@1 = pass^3 = **97%**，
-3 条失败均为控制变量系数在结果 JSON 中存在但未被正文/表格引用。
-完整指标、失败表和调优顺序见 `docs/eval-report.md`；字段字典见 `tests/benchmark/README.md`。
+两套生成方式各真实跑 1 轮（每轮独立临时目录执行数据生成 → 估计 → 写作）：
+`--validate` 评分器方向 110/110；确定性生成总分 **100 / 100**（pass@1 100%，0 失败），
+LLM 改写生成总分 **97.1 / 100**（pass@1 95.45%，5 条失败，全部落在改写质量成对评审）。
+两套报告分别为 `docs/eval-report.md` 与 `docs/eval-report-llm-write.md`（入库）；
+`tests/benchmark/reports/` 下的 `summary.json` 与 `cases.jsonl` 为本地运行产物、不入库，
+按第 4 节命令可重新生成；字段字典见 `tests/benchmark/README.md`。
 
 **口径修正**：检索/写作质量指标只统计正例，门禁类统计全部（负例反转 = 正确拒绝）。
 否则"正确拒绝一条故意写错的标注"会被误算成检索失败。
 
-**不入库**：`runs/`、真实数据、语音模型、参考论文全文、评测报告明细（`reports/`）；
-`docs/eval-report.md` 与 100 条 case 入库。
+**不入库**：`runs/`、真实数据、语音模型、参考论文全文、评测报告明细（`tests/benchmark/reports/`
+整个目录，含 `summary.json` 与 `cases.jsonl`，均可按第 4 节命令重新生成）。
+**入库**：两份报告正文 `docs/eval-report.md` 与 `docs/eval-report-llm-write.md`、110 条 case。

@@ -13,6 +13,7 @@ econlab 是一个面向**应用微观计量**的研究工作台。它不满足�
 | 📱 **在线体验（论文工作台）** | https://econlab-paper-workbench.app.workbuddy.host/?sharecode=BHOGUPGRSX |
 | 🐙 **GitHub 仓库** | https://github.com/jvanxincai/econlab |
 | 💻 本地启动 | 见下方「🚀 三十秒跑起来」，默认 `http://127.0.0.1:8765/` |
+| 📜 开源许可 | [MIT](LICENSE)（改编部分的第三方声明见 `THIRD_PARTY_NOTICES.md`） |
 
 ### 📑 目录
 
@@ -86,7 +87,7 @@ econlab 是一个面向**应用微观计量**的研究工作台。它不满足�
 - ✍️ **证据约束写作层**：compose 之后、编译之前插入保真门禁 + LLM 改写，数字 / LaTeX 命令 / 引用逐章比对，越界即回退原文。
 - 🧩 **组件化运行**：C1–C7 独立工作流，可只跑所选组件出速览，不强制生成全文。
 - 📚 **内置文献检索核验**：写作时由 LLM 内部调用 OpenAlex / Crossref 检索并核验，结果不放在网页前台。
-- 🧪 **随仓库交付的评测资产**：110 条测试集（实证 60 + 文本 40），三轮真实运行总分 97.4 / 100。
+- 🧪 **随仓库交付的评测资产**：110 条测试集（实证 60 + 文本 40），确定性生成 100 / 100、LLM 改写 97.1 / 100（各 1 轮，报告随仓库交付）。
 
 ---
 
@@ -189,7 +190,7 @@ flowchart TD
         D1[("data<br/>内置示例 / 上传的 CSV·DTA·XLSX")]
         S1["prepare_generic.py / prepare_panel.py<br/>读取 · 转换 · 整理面板"]
         D2[("data/panel.csv<br/>标准化分析面板")]
-        S2["estimate_generic.py / run_all.py<br/>逐列估计 · 稳健性 · 机制"]
+        S2["estimate_generic.py / fx/hdfe_two_way/.../run_all.py<br/>逐列估计 · 稳健性 · 机制"]
         D3[("results/*.json<br/>系数 / 标准误 / 样本量")]
         D1 --> S1 --> D2 --> S2 --> D3
     end
@@ -257,8 +258,9 @@ econlab/
 ├── fx/hdfe_two_way/                             DID 冻结协议（7 表 / 7 term / 6 项稳健性）
 ├── scripts/
 │   ├── prepare_generic.py  estimate_generic.py 面板回归：整理面板 / 逐列估计
-│   ├── prepare_panel.py    run_all.py          双重差分：列映射 / 逐表估计
+│   ├── prepare_panel.py                        双重差分：列映射
 │   └── build_paper.py      serve.py            论文组装 / 网页服务
+├── fx/hdfe_two_way/estimates/run_all.py         双重差分：逐表估计（冻结协议）
 ├── tests/                                       222 个测试 + benchmark 评测集
 ├── docs/                                        架构、评测与文字质量文档
 └── README.md
@@ -531,10 +533,18 @@ flowchart TD
 
 ```bash
 .venv/Scripts/python.exe tests/benchmark/run_eval.py --validate   # 110/110 方向正确
-.venv/Scripts/python.exe tests/benchmark/run_eval.py --trials 3   # 真实跑三轮
+.venv/Scripts/python.exe tests/benchmark/run_eval.py --trials 1               # 确定性生成
+.venv/Scripts/python.exe tests/benchmark/run_eval.py --llm-write --trials 1   # LLM 改写生成
 ```
 
-三轮真实运行的结果：总分 **97.4 / 100**，pass@1 = pass^3 = **97%**，3 条失败是控制变量系数虽在结果 JSON 中、但未被正文/表格引用（不是数字算错）。明细与调优顺序见 `docs/eval-report.md`；运行产物在 `tests/benchmark/reports/`（不入库）。
+两套真实运行的结果（各 1 轮，报告随仓库交付）：
+
+| 生成方式 | 总分 | pass@1 | 失败 case | 报告 |
+| :--- | ---: | ---: | ---: | :--- |
+| 确定性模板（默认） | **100 / 100** | 100% | 0 | `docs/eval-report.md` |
+| LLM 改写（DeepSeek） | **97.1 / 100** | 95.45% | 5 | `docs/eval-report-llm-write.md` |
+
+LLM 生成的 5 条失败**全部落在「改写质量（成对比较）」**，是两版质量接近时评审在 candidate / reference / tie 之间的判定波动，不是数字算错——检索 4 项、数值精确一致、硬伤门禁均为 100%。逐 case 证据、调优顺序与完整指标表见两份入库报告 `docs/eval-report.md` 与 `docs/eval-report-llm-write.md`；`tests/benchmark/reports/` 下的 `summary.json` 与 `cases.jsonl` 是本地运行产物、不入库（跑上面命令可重新生成）。
 
 ---
 
@@ -547,7 +557,7 @@ flowchart TD
 - ✅ **期刊体例写作**：摘要 / 引言 / 文献述评 / 结论按范式组织，批注下沉网页，Word 与 PDF 逐字一致。
 - ✅ **文字质量写作层**：保真门禁 + 分章 LLM 改写 + 文献检索核验，越界回退原文。
 - ✅ **组件化与快速任务**：C1–C7 独立工作流；六类快速摸数任务。
-- ✅ **评测体系**：110 条测试集，三轮总分 97.4 / 100；单元测试 222 passed。
+- ✅ **评测体系**：110 条测试集，确定性 100 / 100 + LLM 改写 97.1 / 100；单元测试 222 passed。
 - ⚠️ **数据边界**：内置示例为合成面板；真实选题的制度背景与主题文献需作者补充，系统不编造。
 - ⚠️ **外部模型依赖**：写作层需 LLM 密钥；无密钥自动回退模板，不阻塞主流程。
 
