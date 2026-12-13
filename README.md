@@ -1,5 +1,7 @@
 # 🧪 econlab — 应用微观计量论文生成 Agent
 
+[![CI](https://github.com/jvanxincai/econlab/actions/workflows/ci.yml/badge.svg)](https://github.com/jvanxincai/econlab/actions/workflows/ci.yml) ![Python 3.13](https://img.shields.io/badge/Python-3.13-blue) ![License: MIT](https://img.shields.io/badge/License-MIT-green)
+
 > 一句研究问题 + 一份面板数据 → 一篇十几页、每个数字都可追溯、按标准期刊体例写作的实证论文（PDF / Word + Stata do）。
 
 econlab 是一个面向**应用微观计量**的研究工作台。它不满足于只输出一段文本：从研究设计、面板整理、逐列估计，到保真门禁、期刊体例写作、PDF / Word / Stata do 导出，把整条计量流程做成一个可交互、可复现、可审计的流水线。
@@ -263,6 +265,7 @@ econlab/
 ├── fx/hdfe_two_way/estimates/run_all.py         双重差分：逐表估计（冻结协议）
 ├── tests/                                       222 个测试 + benchmark 评测集
 ├── docs/                                        架构、评测与文字质量文档
+├── .github/workflows/ci.yml                     CI：单元测试 + 评测自检（windows-latest）
 └── README.md
 ```
 
@@ -522,6 +525,8 @@ flowchart TD
 ```bash
 .venv/Scripts/python.exe -m pytest -q     # 222 passed
 ```
+
+GitHub Actions（`.github/workflows/ci.yml`）在 main 分支 push 与所有 PR 上并行跑两条线：222 个单元测试（含 golden 系数重算）与评测器自检（110/110）。CI 跑在 `windows-latest`，因为测试硬编码 `.venv-analysis/Scripts/python.exe`；CI 不注入 LLM 密钥，写作层自动降级走模板，已实测无密钥下 222 项仍全过。
 
 其中 `test_fixture_golden.py` 会在分析环境里重跑全部 DID 脚本，逐个核对 40+ 个系数与内容哈希——这是唯一能抓住"库升级把论文数字悄悄挪了"的测试。
 

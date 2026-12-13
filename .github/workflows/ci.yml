@@ -1,0 +1,87 @@
+name: CI
+
+# 触发：main 分支 push 与所有 PR。测试分两条并行线：
+#   tests        —— 222 个单元测试（含分析环境里的 golden 系数重算）
+#   eval-validate —— 评测集评分器自检（110/110 方向正确，纯代码、不联网）
+# 说明：测试代码把计量解释器硬编码为 .venv-analysis/Scripts/python.exe（Windows 路径），
+#       所以 runner 必须是 windows-latest；Linux 下这些测试会被 skip，失去 golden 校验。
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: 单元测试 + golden 系数
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 设置 Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            requirements.lock.txt
+            requirements-analysis.lock.txt
+
+      - name: 建立两套虚拟环境
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          python -m venv .venv-analysis
+          .venv\Scripts\python.exe -m pip install --upgrade pip
+          .venv-analysis\Scripts\python.exe -m pip install --upgrade pip
+          .venv\Scripts\python.exe -m pip install -r requirements.lock.txt
+          .venv-analysis\Scripts\python.exe -m pip install -r requirements-analysis.lock.txt
+
+      - name: 跑 pytest
+        shell: pwsh
+        env:
+          PYTHONIOENCODING: utf-8
+          MPLBACKEND: Agg
+          OMP_NUM_THREADS: '1'
+        run: .venv\Scripts\python.exe -m pytest -q
+
+  eval-validate:
+    name: 评测器自检
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 设置 Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            requirements.lock.txt
+            requirements-analysis.lock.txt
+
+      - name: 建立两套虚拟环境
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          python -m venv .venv-analysis
+          .venv\Scripts\python.exe -m pip install --upgrade pip
+          .venv-analysis\Scripts\python.exe -m pip install --upgrade pip
+          .venv\Scripts\python.exe -m pip install -r requirements.lock.txt
+          .venv-analysis\Scripts\python.exe -m pip install -r requirements-analysis.lock.txt
+
+      - name: 验证评分器方向（不调用 LLM）
+        shell: pwsh
+        env:
+          PYTHONIOENCODING: utf-8
+          MPLBACKEND: Agg
+          OMP_NUM_THREADS: '1'
+        run: .venv\Scripts\python.exe tests/benchmark/run_eval.py --validate --no-llm
