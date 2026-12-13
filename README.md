@@ -424,7 +424,84 @@ econlab/
 <a id="writing"></a>
 ## ✍️ 文字质量：写作层与保真门禁
 
-论文文字不再是纯模板拼接：`src/econlab/writing/` 在 compose 之后、编译之前插入一层**证据约束下的写作层**（默认开启，需 LLM 密钥；无密钥自动回退模板，不阻塞）：
+论文文字不再是纯模板拼接：`src/econlab/writing/` 在 compose 之后、编译之前插入一层**证据约束下的写作层**（默认开启，需 LLM 密钥；无密钥自动回退模板，不阻塞）。
+
+### 写作层工作流：文献检索 + 保真门禁
+
+下图是这一层的完整链路。文献检索是**写作链内部能力**——LLM 在写「文献述评 / 理论分析」时按需调用，前台页面不感知；保真门禁逐章比对，越界即回退原文。
+
+```mermaid
+flowchart TD
+    D0[("compose 拼装初稿<br/>main.tex 逐章")]
+
+    subgraph S1["① 结构保护 · writer.py"]
+        direction TB
+        M1["结构 mask<br/>表格 / 公式 / 图 → KEEP 占位块"]
+    end
+
+    subgraph S2["② 分章 LLM 改写 · DeepSeek flash（thinking 关闭）"]
+        direction TB
+        L1["Audit → Rewrite<br/>按章节范式改写口吻"]
+        L2["Review 复审<br/>首轮稿再润色"]
+        L1 --> L2
+    end
+
+    subgraph S3["③ 文献检索工具 · 写作链内部调用，前台不可见"]
+        direction TB
+        T1["function calling<br/>search_literature(topics)"]
+        T2["中文主题英译"]
+        T3["OpenAlex 主检索<br/>Crossref 降级"]
+        T4["元数据核验<br/>仅保留 verified"]
+        T5["受控 cite key + bibitem"]
+        T1 --> T2 --> T3 --> T4 --> T5
+    end
+
+    subgraph S4["④ 保真门禁 · fidelity_ok"]
+        direction TB
+        G1["数字一致 / 合法派生数"]
+        G2["LaTeX 命令白名单 / 引用配对"]
+        G3["KEEP 占位块数量与顺序"]
+        G4["禁用词 / 套话 / 因果越界"]
+        G5{"全部通过？"}
+        G1 --> G5
+        G2 --> G5
+        G3 --> G5
+        G4 --> G5
+    end
+
+    subgraph S5["⑤ 确定性收尾 · integrate.py"]
+        direction TB
+        C1["还原 KEEP 占位块"]
+        C2["drop_undefined_cites<br/>剔除未定义引用"]
+        C3["补齐新增 bibitem"]
+        C1 --> C2 --> C3
+    end
+
+    D0 --> M1 --> L1
+    L1 -.->|"文献章按需调用"| T1
+    T5 -.->|"key 放行 + bibitem 回传"| L1
+    L2 --> G1
+    G5 -->|"是"| C1
+    G5 -.->|"否 → 该章回退原文 / 首轮稿"| C1
+    C3 --> D1[("改写稿 main.tex<br/>→ PDF / Word")]
+    C3 --> D2[("revision_journal.json<br/>quality_report.json")]
+
+    classDef dataNode fill:#f0fdf4,stroke:#22c55e,color:#111;
+    classDef maskNode fill:#f0fdfa,stroke:#14b8a6,color:#111;
+    classDef llmNode fill:#eef2ff,stroke:#6366f1,color:#111;
+    classDef toolNode fill:#f5f3ff,stroke:#8b5cf6,color:#111;
+    classDef gateNode fill:#fef2f2,stroke:#ef4444,color:#111;
+    classDef cleanNode fill:#fefce8,stroke:#eab308,color:#111;
+
+    class D0,D1,D2 dataNode;
+    class M1 maskNode;
+    class L1,L2 llmNode;
+    class T1,T2,T3,T4,T5 toolNode;
+    class G1,G2,G3,G4,G5 gateNode;
+    class C1,C2,C3 cleanNode;
+```
+
+一句话记住：**先给结构戴保护罩（KEEP 占位），再让 LLM 改写，译出的新文献经核验才发 key，改完过门禁——数字、命令、引用、占位块任一项越界就回退原文，最后确定性还原并补齐 bibitem**。正文的数字仍全部来自 `results/*.json`，写作层只做"翻译"，不做"创作"。
 
 - **保真层**（`contracts.py` / `guard.py`）：确定性检查占位符、数字一致、引用配对、因果越界、报菜名与套话，结果写到 `paper/quality_report.json`。数字检查会识别合法派生数（描述统计、极差），不误伤。
 - **写作层**（`writer.py`）：按章节用 LLM 改写为标准实证论文口吻（摘要四层、引言问题—方法—发现—贡献、文献述评缺口链、结论发现—边界—含义），每章做数字 + LaTeX 命令保真比对，改动或命中禁用词即回退原文；改动台账写到 `paper/revision_journal.json`。
