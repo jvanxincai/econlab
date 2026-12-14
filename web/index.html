@@ -686,6 +686,33 @@ h3.sub { font-family: var(--mono); font-size: 9.5px; letter-spacing: .12em; colo
 .plan-head .hint { color: #8a8375; }
 .presets button { border-radius: 999px; background: #fff; }
 .actions { margin-top: 12px; padding: 2px 0; }
+/* 表单分步向导：顶部步骤条 + 每步只显示所属区块 */
+.wiz-steps { display: flex; align-items: stretch; gap: 6px; margin: 18px 0 20px;
+             border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+.wiz-step { flex: 1; display: flex; align-items: center; gap: 9px; cursor: pointer;
+            padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px;
+            background: #fff; color: var(--muted); font-size: 12.5px; text-align: left;
+            transition: background .15s, border-color .15s, color .15s; }
+.wiz-step:hover { border-color: var(--accent); }
+.wiz-step .n { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%;
+               display: grid; place-items: center; font-family: var(--mono); font-size: 11px;
+               background: var(--line); color: #fff; }
+.wiz-step .t { display: flex; flex-direction: column; line-height: 1.25; }
+.wiz-step .t small { font-size: 10px; opacity: .8; }
+.wiz-step.done .n { background: var(--ok); }
+.wiz-step.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.wiz-step.active .n { background: var(--accent); }
+.wiz-nav { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.wiz-nav .sp { flex: 1; }
+/* 隐藏非当前步：form 上的 data-step 决定显示哪一组 [data-wiz] */
+.form[data-step] [data-wiz] { display: none !important; }
+.form[data-step="1"] [data-wiz="1"],
+.form[data-step="2"] [data-wiz="2"],
+.form[data-step="3"] [data-wiz="3"] { display: block !important; }
+@media (max-width: 820px) {
+  .wiz-step .t small { display: none; }
+  .wiz-step { padding: 8px; }
+}
 #submit {
   background: var(--accent); border-color: var(--accent); color: #fff;
   border-radius: 10px; padding: 11px 22px; font-size: 13.5px; font-weight: 650;
@@ -932,7 +959,7 @@ pre.json::selection { background: #3c5a4c; }
 
     <div class="pane pad" id="pane-new">
       <div class="form-shell">
-      <div class="form">
+      <div class="form" data-step="1">
         <div class="form-kicker">PAPER WORKFLOW · 可复核论文</div>
         <h2>把研究设计，变成一篇可复核的论文。</h2>
         <p class="hint">
@@ -940,11 +967,21 @@ pre.json::selection { background: #3c5a4c; }
           右侧的「研究蓝图」会随设定实时更新——提交前先看一遍。
         </p>
 
+        <!-- 分步向导：按「设定 → 变量 → 分析」三步走，每步只显示一组字段，
+             右侧研究蓝图始终可见。所有字段 id 与数据收集逻辑不变。 -->
+        <div class="wiz-steps" id="wiz-steps">
+          <button type="button" class="wiz-step active" data-go="1"><span class="n">1</span><span class="t">描述与设定<small>题目 · 设计 · 一句话</small></span></button>
+          <button type="button" class="wiz-step" data-go="2"><span class="n">2</span><span class="t">变量与模型<small>因变量 · 核心 · 控制 · FE</small></span></button>
+          <button type="button" class="wiz-step" data-go="3"><span class="n">3</span><span class="t">分析与数据<small>机制 · 异质性 · 稳健性 · 提交</small></span></button>
+        </div>
+
+        <div id="wiz-tip" class="hint" style="display:none;margin:-6px 0 14px;color:var(--accent);background:var(--accent-soft);padding:8px 12px;border-radius:8px"></div>
+
         <div id="done-bar" class="done" style="display:none"></div>
 
         <!-- 输入方式一：用一段话说明变量与分析意图，解析后回填到下面的表单。
              解析只写设计、不跑估计；用户在表单里核对/修改后再照常提交。 -->
-        <details class="adv" id="brief-box" open>
+        <details class="adv" id="brief-box" data-wiz="1" open>
           <summary>① 用一句话描述研究（自动填入下面的设定，可再修改）</summary>
           <div style="margin-top:10px">
             <textarea id="brief-text" rows="4" placeholder="例如：以创新质量为被解释变量，合作研发为核心解释变量，控制企业规模和企业年龄，加入企业和年份固定效应。做基准回归和按东中西部划分的异质性，用合作广度替换核心解释变量做稳健性，并检验研发人员占比的中介作用。"></textarea>
@@ -959,7 +996,7 @@ pre.json::selection { background: #3c5a4c; }
 
         <!-- 组件调度：每个实证模块是独立工作流，中枢按这里（或上面的文字）调动。
              默认"完整论文"；只勾几个就走速览路径，不出 PDF。 -->
-        <details class="adv" id="component-box" style="margin-top:10px">
+        <details class="adv" id="component-box" data-wiz="1" style="margin-top:10px">
           <summary>② 要跑哪些实证组件（默认全部＝完整论文；只勾几个＝速览）</summary>
           <div style="margin-top:10px">
             <div class="quickrow" style="margin-bottom:8px">
@@ -971,7 +1008,7 @@ pre.json::selection { background: #3c5a4c; }
           </div>
         </details>
 
-        <h2 style="margin-top:18px">① 逐项勾选（也可以直接改上面填入的设定）</h2>
+        <h2 data-wiz="1" style="margin-top:18px">① 逐项勾选（也可以直接改上面填入的设定）</h2>
 
         <!-- 复现包：论文 PDF / Word / Stata do / 分析面板。跑完之后常驻在右栏，
              不用再切到别的标签页去找文件。 -->
@@ -984,7 +1021,7 @@ pre.json::selection { background: #3c5a4c; }
           <div class="bundle-tip">Stata do 文件里的路径是相对的：把 panel.csv 和它放在同一目录即可直接跑。</div>
         </div>
 
-        <div class="group">
+        <div class="group" data-wiz="1">
           <h3>研究设定</h3>
           <div class="grid2">
             <div class="field full">
@@ -1026,7 +1063,9 @@ pre.json::selection { background: #3c5a4c; }
           </div>
         </div>
 
-        <div class="group" id="panel-design">
+        <div class="wiz-nav" data-wiz="1"><span class="sp"></span><button type="button" class="wiz-next" data-to="2">下一步：变量与模型 →</button></div>
+
+        <div class="group" id="panel-design" data-wiz="2">
           <h3>模型设定 <span class="tag">必做分析用什么变量</span></h3>
           <div class="grid2">
             <div class="field">
@@ -1075,7 +1114,9 @@ pre.json::selection { background: #3c5a4c; }
           <div class="formula" id="formula" style="margin-top:12px">（先在下面选数据来源）</div>
         </div>
 
-        <div class="group" id="analysis-plan">
+        <div class="wiz-nav" data-wiz="2"><button type="button" class="wiz-prev" data-to="1">← 上一步</button><span class="sp"></span><button type="button" class="wiz-next" data-to="3">下一步：分析与数据 →</button></div>
+
+        <div class="group" id="analysis-plan" data-wiz="3">
           <h3>分析方案 <span class="tag">必做的自动跑；选择性的按研究目的勾选</span></h3>
 
           <div class="plan-fixed">
@@ -1177,8 +1218,8 @@ pre.json::selection { background: #3c5a4c; }
           </div>
         </div>
 
-        <h2>② 数据从哪里来</h2>
-        <div class="group">
+        <h2 data-wiz="3">② 数据从哪里来</h2>
+        <div class="group" data-wiz="3">
           <h3>数据来源</h3>
           <div class="src">
             <div class="opt on" data-src="synthetic">
@@ -1213,11 +1254,12 @@ pre.json::selection { background: #3c5a4c; }
           </div>
         </div>
 
-        <div class="actions">
+        <div class="actions" data-wiz="3">
+          <button type="button" class="wiz-prev" data-to="2">← 上一步</button>
           <button id="submit">开始生成论文</button>
           <button id="submit-components" class="ghost" title="只跑勾选的组件，出表格+系数图+分析文字，不出 PDF">只跑所选组件（速览）</button>
-          <span class="hint" id="submit-hint">三步子进程：整理数据 → 逐列估计 → 渲染表格与 PDF。约 20 秒到几分钟，取决于样本量。</span>
         </div>
+        <p class="hint" data-wiz="3" id="submit-hint">三步子进程：整理数据 → 逐列估计 → 渲染表格与 PDF。约 20 秒到几分钟，取决于样本量。</p>
         <div id="component-out" style="margin-top:16px"></div>
         <div class="err-box" id="form-err"></div>
       </div>
@@ -1346,6 +1388,44 @@ const el = {
   quickVoiceStatus: $("#quick-voice-status"),
 };
 let es = null;
+
+/* ---- 新建任务表单：三步向导 ----
+   只在视觉上分组（data-wiz + form[data-step]），不移动 DOM、不改任何字段 id，
+   因此 collectDesign / refreshColumns / brief 回填 / 蓝图更新全部照常工作。
+   数据源原本在最下方：默认内置示例在 boot 时已填好变量下拉框，用户可直接填；
+   若上传数据，upload() 会 refreshColumns 重填，届时提示回看第 2 步。 */
+let wizStep = 1;
+function setWizardStep(n) {
+  n = Math.max(1, Math.min(3, n));
+  wizStep = n;
+  const form = $(".form[data-step]");
+  if (form) form.dataset.step = String(n);
+  document.querySelectorAll(".wiz-step").forEach((b) => {
+    const k = Number(b.dataset.go);
+    b.classList.toggle("active", k === n);
+    b.classList.toggle("done", k < n);
+  });
+  // 切步后让页面滚回表单顶部，避免用户停在上一步底部看不到新内容
+  const anchor = $("#wiz-steps");
+  if (anchor && anchor.getBoundingClientRect().top < 0) anchor.scrollIntoView({ behavior: "smooth", block: "start" });
+  wizTip("");  // 换步即清掉上一步的临时提示
+}
+function wizTip(text) {
+  const box = $("#wiz-tip");
+  if (!box) return;
+  box.textContent = text;
+  box.style.display = text ? "block" : "none";
+}
+// 步骤条点击 + 上一步/下一步按钮（事件委托，绑定一次）
+$("#wiz-steps")?.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-go]");
+  if (b) setWizardStep(Number(b.dataset.go));
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".wiz-next, .wiz-prev");
+  if (b) setWizardStep(Number(b.dataset.to));
+});
+
 let tablePages = {};          // 表号 → PDF 页码，来自 manifest.table_pages（LaTeX .aux）
 let pdfJumpPage = null;       // 待定位的页码；设了就在 PDF 挂载后跳过去
 
@@ -2620,6 +2700,7 @@ async function upload(file) {
     ds = data;
     renderDataset(data, file.name);
     refreshColumns(true);
+    wizTip("数据已载入，变量下拉框已按新数据重填——请回到第 2 步核对变量与模型设定。");
   } catch (e) {
     $("#file-info").textContent = "上传失败：" + e.message;
   }
@@ -3421,6 +3502,7 @@ $("#brief-parse").onclick = async () => {
     if (!res.ok) throw new Error(data.detail || "识别失败");
     applyBrief(data);
     renderBriefFeedback(data);
+    wizTip("识别结果已填入各步骤的字段。点「下一步」逐项核对变量与模型、分析方案，再提交。");
   } catch (e) {
     fb.innerHTML = `<span style="color:#b91c1c">识别失败：${escHtml(e.message)}</span>`;
   }
