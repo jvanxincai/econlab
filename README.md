@@ -57,6 +57,8 @@ econlab 是一个面向**应用微观计量**的研究工作台。它不满足�
 
 ![图表与分析](./assets/03-tables.png)
 
+> 💡 **数字点击溯源**：表格里的系数可直接点击（带虚线下划线），自动切到论文 PDF 并定位到该表所在页；每张表标题右侧也有「在论文中查看 ↗」。页码取自 LaTeX 编译生成的 `main.aux`（`\newlabel{tab:ID}`），是论文里的真实页，未编译时数字自动变为不可点。
+
 **④ 结果 JSON：每个系数、标准误、样本量、公式都可追溯**
 
 ![结果 JSON](./assets/04-results-json.png)
@@ -67,8 +69,12 @@ econlab 是一个面向**应用微观计量**的研究工作台。它不满足�
 
 <details>
 
-<summary>**查看版本更新记录（最新：2026-12-13）**</summary>
+<summary>**查看版本更新记录（最新：2026-12-14）**</summary>
 
+- `2026-12-14`
+  - 数字点击溯源：网页表格系数可点击跳到论文 PDF 对应表页，页码取自 `main.aux`；新增 `manifest.table_pages` 字段与 4 项测试。
+  - 修复因果词检查对「使用 / 即使 / 促使」的误伤（单字「使」子串匹配导致普通固定效应回归被误判因果越界）。
+  - 补 GitHub Actions CI（pytest + 评测自检，windows-latest），补 MIT LICENSE，收敛评测数字口径。
 - `2026-12-13`
   - 修复理论章复审稿丢失占位标记导致的保真回退，新增单节补救脚本 `scripts/rewrite_theory_only.py`，不必整轮重跑 13 节。
   - LLM 密钥改由 gitignore 忽略的 `.env.local` 加载；writer 并发降到可配置的 2，适配低余额账户。

@@ -133,6 +133,17 @@
   thead th { font-weight: 600; color: var(--muted); font-size: 11.5px; background: #fcfcfd; }
   tr:hover td { background: #fafbfc; }
   td .claim { display: block; font-family: var(--mono); font-size: 9.5px; color: #b0b6c0; }
+  /* 数字点击溯源：带页码的表，数字可点，悬浮给线索 */
+  td.numlink { cursor: pointer; }
+  td.numlink:hover { background: #eef3fa !important; }
+  td.numlink .figure { border-bottom: 1px dashed var(--accent); }
+  td.numlink:hover .figure { color: var(--accent); }
+  /* 跳到 PDF 后的定位提示条 */
+  #pdf-locate { display: none; align-items: center; gap: 8px; font-size: 12px;
+                padding: 6px 14px; background: #eef3fa; color: var(--accent);
+                border-bottom: 1px solid #d6e2f0; flex: 0 0 auto; }
+  #pdf-locate b { font-weight: 600; }
+  #pdf-locate .back { margin-left: auto; }
   pre.json { margin: 0; padding: 14px; background: #fbfbfc; border: 1px solid var(--line); border-radius: 10px; overflow: auto; font-family: var(--mono); font-size: 11.5px; }
   .hint { color: var(--muted); font-size: 13px; max-width: 780px; }
   .hint code { font-family: var(--mono); background: #f3f4f6; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
@@ -1241,6 +1252,7 @@ pre.json::selection { background: #3c5a4c; }
         <a id="pdf-word" class="linkbtn" style="display:none">下载 Word</a>
         <a id="pdf-dl" class="linkbtn" style="display:none">下载 PDF</a>
       </div>
+      <div id="pdf-locate"><span>已定位到 <b id="pdf-locate-table"></b>（PDF 第 <b id="pdf-locate-page"></b> 页）</span><button class="linkbtn back small" id="pdf-locate-back">返回图表</button></div>
       <div class="pdfbody">
         <iframe id="pdf" title="论文预览"></iframe>
         <div class="pdfempty" id="pdf-empty">
@@ -1334,6 +1346,19 @@ const el = {
   quickVoiceStatus: $("#quick-voice-status"),
 };
 let es = null;
+let tablePages = {};          // 表号 → PDF 页码，来自 manifest.table_pages（LaTeX .aux）
+let pdfJumpPage = null;       // 待定位的页码；设了就在 PDF 挂载后跳过去
+
+/* 数字点击溯源：从「图表」页点表格数字 → 切到论文 PDF 并定位到该表所在页。
+   页码由 LaTeX 编译时写入 main.aux，manifest 读出来，所以是论文里的真实页。 */
+function gotoTable(tableId) {
+  const page = tablePages[tableId];
+  if (!page) return;                    // 无映射（未编译/该表无 label）：数字不可点，静默
+  pdfJumpPage = page;
+  $("#pdf-locate-table").textContent = tableId;
+  $("#pdf-locate-page").textContent = page;
+  activateTab("paper");                 // mountPdf 会消费 pdfJumpPage 定位
+}
 
 function activateTab(name) {
   document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x.dataset.pane === name));
@@ -1365,10 +1390,23 @@ function mountPdf() {
   if (!pdfSrc) return;                    // 空状态由 showPdfEmpty 负责，这里什么都不做
   $("#pdf-empty").style.display = "none";
   el.pdf.style.display = "block";
-  if (el.pdf.getAttribute("src") !== pdfSrc) el.pdf.src = pdfSrc;
+  // 数字溯源：带 #page=N 定位到对应表。只有页码变化时才重建 src，避免反复重载 PDF。
+  // 从 pdfSrc 拆掉旧 fragment 再拼，避免依赖固定参数顺序。
+  const base = pdfSrc.split("#")[0];
+  const target = pdfJumpPage ? `${base}#page=${pdfJumpPage}&toolbar=1&view=FitH&navpanes=0` : pdfSrc;
+  if (el.pdf.getAttribute("src") !== target) el.pdf.src = target;
+  $("#pdf-locate").style.display = pdfJumpPage ? "flex" : "none";
 }
+// 从 PDF 返回图表：清掉定位态，回到「图表」标签
+$("#pdf-locate-back").onclick = () => { pdfJumpPage = null; activateTab("tables"); };
 document.querySelectorAll(".tabs button").forEach((b) => {
-  b.onclick = () => { activateTab(b.dataset.pane); history.replaceState(null, "", "#" + b.dataset.pane); };
+  b.onclick = () => {
+    // 手动切标签不算溯源跳转：清掉定位态，PDF 恢复默认视图
+    // gotoTable 走的是 activateTab 直接调用，不经过这里，定位态得以保留
+    if (b.dataset.pane !== "paper") pdfJumpPage = null;
+    activateTab(b.dataset.pane);
+    history.replaceState(null, "", "#" + b.dataset.pane);
+  };
 });
 
 function setStatus(text, cls) {
@@ -1414,7 +1452,11 @@ function tableMatrix(t) {
     orderedCols.forEach((c) => {
       const cell = (values[t2] || {})[c];
       if (!cell) { html += `<td></td>`; return; }
-      html += `<td>${fmt(cell.value)}${stars(cell.p)}<span class="claim">(${fmt(cell.se)}) ${cell.claim_id || ""}</span></td>`;
+      // 数字点击溯源：该表在 PDF 里有页码 → 可点击，点击定位到论文对应表
+      const linked = !!tablePages[t.id];
+      const cls = linked ? " class=\"numlink\" data-table=\"" + escHtml(t.id) + "\"" : "";
+      const fig = linked ? `<span class="figure">${fmt(cell.value)}${stars(cell.p)}</span>` : `${fmt(cell.value)}${stars(cell.p)}`;
+      html += `<td${cls} title="${linked ? '点击在论文 PDF 中查看表 ' + escHtml(t.id) : escHtml(cell.claim_id || '')}">${fig}<span class="claim">(${fmt(cell.se)}) ${cell.claim_id || ""}</span></td>`;
     });
     html += `</tr>`;
   });
@@ -2337,11 +2379,21 @@ function renderTables(manifest) {
     else if (kind === "rows") body = tableFromRows(t);
     else body = tableMatrix(t);
     const ana = (t.layout && t.layout.analysis) || "";
+    // 表头「在论文中查看」按钮：整表定位，和单元格数字点击共用 gotoTable
+    const page = tablePages[t.id];
+    const loc = page
+      ? `<button class="linkbtn small" data-table="${escHtml(t.id)}" title="在论文 PDF 第 ${page} 页查看表 ${escHtml(t.id)}">在论文中查看 ↗</button>`
+      : "";
     card.innerHTML =
-      `<header><b>${t.id}</b><span class="muted">${cap}</span></header>` + body +
+      `<header><b>${t.id}</b><span class="muted">${cap}</span><span class="spacer"></span>${loc}</header>` + body +
       (ana ? `<p class="cardana"><b>分析：</b>${escHtml(ana)}</p>` : "");
     el.charts.appendChild(card);
   });
+  // 一次委托覆盖所有表（含动态生成的数字单元格与表头按钮）；onclick 赋值避免重复绑定
+  el.charts.onclick = (e) => {
+    const hit = e.target.closest("td.numlink[data-table], button[data-table]");
+    if (hit) { e.preventDefault(); gotoTable(hit.dataset.table); }
+  };
 }
 
 function renderResults(manifest) {
@@ -2407,6 +2459,9 @@ function showDone(runId, m) {
 async function loadManifest(runId) {
   const res = await fetch(`/api/runs/${runId}/manifest`);
   const m = await res.json();
+  tablePages = m.table_pages || {};      // 数字点击溯源的表号→页码
+  pdfJumpPage = null;                    // 换 run 时清掉上一次的定位态
+  $("#pdf-locate").style.display = "none";
   const pdfHref = `/api/runs/${runId}/paper.pdf`;
   if (m.has_pdf) {
     pdfSrc = pdfHref + "#toolbar=1&view=FitH&navpanes=0";

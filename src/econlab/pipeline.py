@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -87,6 +88,29 @@ def _k_of(term: str) -> int | None:
         return -int(body[1:]) if body.startswith("m") else int(body[1:])
     except ValueError:
         return None
+
+
+# LaTeX 编译时为每个 \label{tab:ID} 在 main.aux 写入
+#   \newlabel{tab:ID}{{编号}{页码}{标题}{...}{}}
+# 第二组花括号是 PDF 物理页码。前端「点数字跳到对应表」直接用它定位，
+# 比事后解析 PDF 精确、零依赖；罗马数字页码（前置页）不匹配，属预期跳过。
+_TABLE_PAGE_RE = re.compile(r"\\newlabel\{tab:([^}]+)\}\{\{[^}]*\}\{([0-9]+)\}")
+
+
+def _table_pages(paper_dir: Path) -> dict[str, int]:
+    """返回 {表号: PDF 页码}，供前端把表格数字定位到论文对应页。
+
+    缺 main.aux（未编译 / 编译中断）时返回空字典，前端据此禁用点击——
+    这是降级路径，不应让整个 manifest 失败。
+    """
+    aux = paper_dir / "main.aux"
+    if not aux.exists():
+        return {}
+    try:
+        text = aux.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    return {m.group(1): int(m.group(2)) for m in _TABLE_PAGE_RE.finditer(text)}
 
 
 def _figure_list(paper_dir: Path, config: dict) -> list[dict]:
@@ -561,6 +585,8 @@ class Runner:
             # 网页「表格」页的交互图：只新增字段，原有字段的消费方式一字未动
             "figures": _figure_list(paper_dir, config),
             "chart_data": chart_data,
+            # 表号 → PDF 页码：前端点表格数字时跳到论文对应表。缺 aux 时为空。
+            "table_pages": _table_pages(paper_dir),
         }
 
 
