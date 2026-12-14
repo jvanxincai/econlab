@@ -1,6 +1,12 @@
 # 🧪 econlab — 应用微观计量论文生成 Agent
 
-[![CI](https://github.com/jvanxincai/econlab/actions/workflows/ci.yml/badge.svg)](https://github.com/jvanxincai/econlab/actions/workflows/ci.yml) ![Python 3.13](https://img.shields.io/badge/Python-3.13-blue) ![License: MIT](https://img.shields.io/badge/License-MIT-green)
+![CI](https://github.com/jvanxincai/econlab/actions/workflows/ci.yml/badge.svg)
+
+![Python 3.13](https://img.shields.io/badge/Python-3.13-blue)
+
+![License: MIT](https://img.shields.io/badge/License-MIT-green)
+
+
 
 > 一句研究问题 + 一份面板数据 → 一篇十几页、每个数字都可追溯、按标准期刊体例写作的实证论文（PDF / Word + Stata do）。
 
@@ -10,31 +16,34 @@ econlab 是一个面向**应用微观计量**的研究工作台。它不满足�
 
 ### 🔗 在线访问
 
-| 入口 | 地址 |
-| :--- | :--- |
-| 📱 **在线体验（论文工作台）** | https://econlab-paper-workbench.app.workbuddy.host/?sharecode=BHOGUPGRSX |
-| 🐙 **GitHub 仓库** | https://github.com/jvanxincai/econlab |
-| 💻 本地启动 | 见下方「🚀 三十秒跑起来」，默认 `http://127.0.0.1:8765/` |
-| 📜 开源许可 | [MIT](LICENSE)（改编部分的第三方声明见 `THIRD_PARTY_NOTICES.md`） |
+| 入口                 | 地址                                                                         |
+| :----------------- | :------------------------------------------------------------------------- |
+| 📱 **在线体验（论文工作台）** | <https://econlab-paper-workbench.app.workbuddy.host/?sharecode=BHOGUPGRSX> |
+| 🐙 **GitHub 仓库**   | <https://github.com/jvanxincai/econlab>                                    |
+| 💻 本地启动            | 见下方「🚀 三十秒跑起来」，默认 `http://127.0.0.1:8765/`                                 |
+| 📜 开源许可            | [MIT](LICENSE)（改编部分的第三方声明见 `THIRD_PARTY_NOTICES.md`）                       |
 
 ### 📑 目录
 
 **先上手**
+
 - [📸 效果展示](#showcase) · [🚀 三十秒跑起来](#quickstart) · [⚡ 快速任务](#quicktask)
 
 **了解它能做什么**
+
 - [✨ 项目亮点](#highlights) · [📊 分析方案](#analysis) · [📄 论文结构与产物](#output)
 
 **看懂怎么实现**
+
 - [🏗️ 技术架构](#architecture) · [📁 项目结构](#structure) · [✍️ 写作层与保真门禁](#writing)
 
 **其他**
+
 - [🧪 测试与验证](#testing) · [📝 最近更新](#changelog) · [✅ 完成度](#status) · [⚠️ 边界](#limits) · [🌱 后续方向](#roadmap) · [🤝 参与协作](#contributing)
 
 ---
 
-<a id="showcase"></a>
-## 📸 效果展示
+## <a id="showcase"></a>📸 效果展示
 
 **① 新建任务：把研究设计变成一篇可复核的论文**（表单设定 + 右侧研究蓝图 + 成果条）
 
@@ -54,11 +63,11 @@ econlab 是一个面向**应用微观计量**的研究工作台。它不满足�
 
 ---
 
-<a id="changelog"></a>
-## 📝 最近更新
+## <a id="changelog"></a>📝 最近更新
 
 <details>
-<summary><strong>查看版本更新记录（最新：2026-12-13）</strong></summary>
+
+<summary>**查看版本更新记录（最新：2026-12-13）**</summary>
 
 - `2026-12-13`
   - 修复理论章复审稿丢失占位标记导致的保真回退，新增单节补救脚本 `scripts/rewrite_theory_only.py`，不必整轮重跑 13 节。
@@ -79,8 +88,7 @@ econlab 是一个面向**应用微观计量**的研究工作台。它不满足�
 
 ---
 
-<a id="highlights"></a>
-## ✨ 项目亮点
+## <a id="highlights"></a>✨ 项目亮点
 
 - 🧪 **两套研究设计**：面板回归（`kind=panel`）与双重差分（`kind=did`），两套界面、两条流水线。
 - 📊 **三层分析方案**：必做的描述统计 + OLS 四列基准，按目的选的中介 / DID，按数据结构选的异质性 / 十类稳健性。
@@ -93,8 +101,7 @@ econlab 是一个面向**应用微观计量**的研究工作台。它不满足�
 
 ---
 
-<a id="architecture"></a>
-## 🏗️ 技术架构
+## <a id="architecture"></a>🏗️ 技术架构
 
 ### 技术栈
 
@@ -107,17 +114,17 @@ econlab 是一个面向**应用微观计量**的研究工作台。它不满足�
 
 ### 核心架构分层
 
-| 层级 | 关键文件 | 职责 |
-| :--- | :--- | :--- |
-| 前端 | `web/index.html` | 新建任务 / 快速任务 / 结果下载三标签，无构建 |
-| 接口层 | `src/econlab/api/app.py` | FastAPI + SSE，run 列表与文件下载 |
-| 输入层 | `design.py` / `brief.py` | 逐项研究设定；一句话 → Design 的规则解析 + 识别回执 |
-| 编排层 | `pipeline.py` / `core/` / `exec/` | 按 `design.kind` 分流；事件溯源、内容寻址、子进程执行、断网沙箱 |
-| SDK 回传通道 | `sdk/` | 生成脚本唯一回传口（含置信区间兜底），不解析 stdout |
-| 计量执行 | `scripts/prepare_*.py` / `estimate_*.py` | 整理面板、逐列估计，在 `.venv-analysis` 中运行 |
-| 报告层 | `report/` | booktabs 渲染、系数图、正文组装、LaTeX 编译、Stata do、pandoc 转 Word |
-| 写作层 | `writing/` | 保真门禁 + LLM 改写 + 文献检索工具调用 |
-| 文献层 | `literature/` | 主题检索、元数据核验、观点归属、中文主题英译 |
+| 层级       | 关键文件                                     | 职责                                                   |
+| :------- | :--------------------------------------- | :--------------------------------------------------- |
+| 前端       | `web/index.html`                         | 新建任务 / 快速任务 / 结果下载三标签，无构建                            |
+| 接口层      | `src/econlab/api/app.py`                 | FastAPI + SSE，run 列表与文件下载                            |
+| 输入层      | `design.py` / `brief.py`                 | 逐项研究设定；一句话 → Design 的规则解析 + 识别回执                     |
+| 编排层      | `pipeline.py` / `core/` / `exec/`        | 按 `design.kind` 分流；事件溯源、内容寻址、子进程执行、断网沙箱              |
+| SDK 回传通道 | `sdk/`                                   | 生成脚本唯一回传口（含置信区间兜底），不解析 stdout                        |
+| 计量执行     | `scripts/prepare_*.py` / `estimate_*.py` | 整理面板、逐列估计，在 `.venv-analysis` 中运行                     |
+| 报告层      | `report/`                                | booktabs 渲染、系数图、正文组装、LaTeX 编译、Stata do、pandoc 转 Word |
+| 写作层      | `writing/`                               | 保真门禁 + LLM 改写 + 文献检索工具调用                             |
+| 文献层      | `literature/`                            | 主题检索、元数据核验、观点归属、中文主题英译                               |
 
 ### 系统数据流
 
@@ -207,17 +214,17 @@ flowchart TD
 
 ### 两种研究设计，两条流水线
 
-| 设计 | 你在页面上给什么 | 出什么 |
-| :--- | :--- | :--- |
-| **面板回归**（`kind=panel`） | 因变量、核心解释变量、控制变量、固定效应、聚类层级 + **分析方案**（勾 DID / 中介 / 异质性 / 稳健性） | 6–17 页，页数随勾选浮动：描述统计 + 基准四列 + 你要的哪几节 |
-| **双重差分**（`kind=did`） | 结果变量、处理指示、单位 id、年份、政策实施年 | 11 页：7 张表 + 事件研究 + 机制 + 置换检验 + 已知真值对照 |
+| 设计                     | 你在页面上给什么                                                     | 出什么                                   |
+| :--------------------- | :----------------------------------------------------------- | :------------------------------------ |
+| **面板回归**（`kind=panel`） | 因变量、核心解释变量、控制变量、固定效应、聚类层级 + **分析方案**（勾 DID / 中介 / 异质性 / 稳健性） | 6–17 页，页数随勾选浮动：描述统计 + 基准四列 + 你要的哪几节   |
+| **双重差分**（`kind=did`）   | 结果变量、处理指示、单位 id、年份、政策实施年                                     | 11 页：7 张表 + 事件研究 + 机制 + 置换检验 + 已知真值对照 |
 
 ### 两个解释器，别搞混
 
-| 环境 | Python | 装什么 | 干什么 |
-| :--- | :--- | :--- | :--- |
-| `.venv` | 3.13 | fastapi / uvicorn / pytest | Web、流水线编排 |
-| `.venv-analysis` | 3.13 | pandas / pyfixest / matplotlib | 跑估计脚本与绘图 |
+| 环境               | Python | 装什么                            | 干什么       |
+| :--------------- | :----- | :----------------------------- | :-------- |
+| `.venv`          | 3.13   | fastapi / uvicorn / pytest     | Web、流水线编排 |
+| `.venv-analysis` | 3.13   | pandas / pyfixest / matplotlib | 跑估计脚本与绘图  |
 
 生成的代码永远在 analysis venv 里跑，跑挂了也拖不垮 Web 进程。
 
@@ -238,8 +245,7 @@ python -m venv .venv-analysis
 
 ---
 
-<a id="structure"></a>
-## 📁 项目结构
+## <a id="structure"></a>📁 项目结构
 
 ```text
 econlab/
@@ -271,8 +277,7 @@ econlab/
 
 ---
 
-<a id="quickstart"></a>
-## 🚀 三十秒跑起来
+## <a id="quickstart"></a>🚀 三十秒跑起来
 
 双击 **`启动网页.bat`**（macOS/Linux 用 `bash start.sh`），浏览器打开 `http://127.0.0.1:8765/`。启动脚本会自动设置 `PYTHONPATH` 并调用 `.venv` 的解释器；若 `.venv` 缺失，按「技术架构 → 环境重建」恢复。
 
@@ -288,7 +293,9 @@ econlab/
 手动勾选的步骤：
 
 1. 研究设计：选「面板回归」或「双重差分」，两套界面；
-2. 研究设定：题目、分析单位名称；
+2. 研究设定：题目、分析单位名称；  
+   |  |  |  
+   | --- | --- |
 3. **模型设定**：因变量、核心解释变量（多选，先选的作为被报告的主系数）、控制变量、固定效应、聚类层级、权重、样本区间；下面实时显示公式 `创新质量 ~ 合作研发 + 企业规模 + … | 企业编号 + 年份 + 技术领域`；
 4. **分析方案**：两条绿色必做条 + 四张卡片（DID / 中介 / 异质性 / 稳健性），勾上才展开，展开后填参数；
 5. 数据来源：选「内置示例」或「上传我的数据」；
@@ -299,6 +306,8 @@ econlab/
 ---
 
 <a id="quicktask"></a>
+
+
 ## ⚡ 快速任务：先看清数据长什么样，再决定怎么建模
 
 顶部「快速任务」标签页不写论文，只出**图表 + 一段文字分析**，用来在动笔前把数据摸一遍。
@@ -531,6 +540,7 @@ GitHub Actions（`.github/workflows/ci.yml`）在 main 分支 push 与所有 PR 
 其中 `test_fixture_golden.py` 会在分析环境里重跑全部 DID 脚本，逐个核对 40+ 个系数与内容哈希——这是唯一能抓住"库升级把论文数字悄悄挪了"的测试。
 
 其余各组覆盖：IV 诊断（表 4s 四行与判定分支）、快速任务的解读块、阅读段落顺序、文字描述的变量角色识别与列名强校验、组件化选择性执行、期刊结构门禁，以及写作层文献检索的工具调用、新键放行与 bibitem 收集。
+
 
 ### Agent 评测（110 条测试集）
 

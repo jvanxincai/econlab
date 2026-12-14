@@ -156,6 +156,27 @@ CLAIM_STRENGTH: dict[str, str] = {
 CAUSAL_EVIDENCE_KINDS = {"did", "iv", "rd", "event", "placebo"}
 
 
+# 单字「使」的精确判定：CLAIM_STRENGTH 把「使」列为因果词，但若用裸子串匹配，
+# 中文高频词「使用 / 即使 / 促使」会全部误伤——只做固定效应（observational）的
+# 论文里「本文使用双向固定效应」这类正常句子会被判 causal_overreach(high) 并回退。
+# 规则：只有「使」后（隔最多 12 字宾语）出现明确结果动词才算因果断言；
+# 「使用」「即使 X 使」「促使」等非因果构词排除，其余仍按结果动词判定。
+_RESULT_VERB = re.compile(r"提高|降低|提升|下降|增加|减少|上升|回落|改善|恶化|增长|收缩|扩大|变得|趋于")
+
+
+def is_causal_use_of_shi(text: str) -> bool:
+    """判断文本中是否存在因果断言性的「使」（而非「使用/即使/促使」）。"""
+    for m in re.finditer("使", text):
+        i = m.start()
+        if text[i + 1:i + 2] == "用":  # 使用
+            continue
+        if text[i - 1:i] in ("即", "促", "纵", "假", "设", "倘"):  # 即使/促使/纵使…
+            continue
+        if _RESULT_VERB.search(text[i + 1:i + 13]):
+            return True
+    return False
+
+
 def max_allowed_strength(plan: dict[str, Any]) -> str:
     """本次运行实际做了什么识别，决定正文最高能用到哪个强度。"""
     if plan.get("t7") or plan.get("did"):  # 外生冲击 DID

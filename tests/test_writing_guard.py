@@ -92,6 +92,29 @@ def test_causal_word_allowed_with_did(results_dir):
     assert not any(f["check"] == "causal_overreach" for f in r["findings"])
 
 
+@pytest.mark.parametrize("body", [
+    "本文使用双向固定效应模型识别核心关系。",
+    "即使控制企业规模，结论仍然成立。",
+    "使用该指标衡量企业创新质量。",
+    "这使得估计结果更加稳健。",
+])
+def test_shi_in_non_causal_words_not_flagged(results_dir, body):
+    """单字「使」的裸子串匹配曾把「使用/即使/使得」误判为因果越界。"""
+    r = guard(_paper(body), results_dir, Study(data_source="synthetic"), plan={})
+    assert not any(f["check"] == "causal_overreach" for f in r["findings"]), r["findings"]
+
+
+@pytest.mark.parametrize("body", [
+    "政策使收入显著提高。",
+    "合作研发使创新质量提升。",
+    "该冲击使得企业成本下降。",
+])
+def test_shi_as_causal_verb_still_flagged(results_dir, body):
+    """作为因果动词的「使/使得」仍须拦截，不能被排除规则放过。"""
+    r = guard(_paper(body), results_dir, Study(data_source="synthetic"), plan={})
+    assert any(f["check"] == "causal_overreach" for f in r["findings"]), body
+
+
 def test_banned_engineering_claim(results_dir):
     tex = _paper("本文的贡献在于全部表格与正文数字由同一套结果文件生成。")
     r = guard(tex, results_dir, Study(data_source="synthetic"))

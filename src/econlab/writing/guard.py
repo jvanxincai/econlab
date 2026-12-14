@@ -25,6 +25,7 @@ from .contracts import (
     LockedZone,
     SourcePolicy,
     extract_locked,
+    is_causal_use_of_shi,
     max_allowed_strength,
 )
 
@@ -153,7 +154,11 @@ def check_claim_strength(text: str, plan: dict[str, Any]) -> list[dict]:
     plain = _strip_tex(text)
     if rank[allowed] < rank["causal"]:
         for word, need in CLAIM_STRENGTH.items():
-            if need == "causal" and word in plain:
+            if need != "causal":
+                continue
+            # 单字「使」需搭配级判定，避免「使用/即使/促使」等高频非因果词误伤
+            hit = is_causal_use_of_shi(plain) if word == "使" else word in plain
+            if hit:
                 found.append(_finding(
                     "causal_overreach", SEV_HIGH,
                     f"未做外生识别（当前最高证据：{allowed}），但出现因果断言「{word}」",
