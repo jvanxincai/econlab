@@ -172,6 +172,24 @@ def test_figures_list_depends_on_design_kind(run_dir):
     assert _runner(d).manifest()["figures"] == []
 
 
+def test_optional_figures_only_when_present(run_dir):
+    """F4/F5 是按需生成的选图：落盘才进 manifest，不存在的旧运行不受影响。"""
+    runs, d = run_dir
+    m = _runner(d).manifest()
+    assert all(f["id"] not in ("F4", "F5") for f in m["figures"])
+
+    figs = d / "paper" / "figures"
+    (figs / "F4.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (figs / "F5.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (figs / "F5.analysis.txt").write_text("规格曲线说明", encoding="utf-8")
+    m2 = _runner(d).manifest()
+    by_id = {f["id"]: f for f in m2["figures"]}
+    assert by_id["F4"]["type"] == "binscatter"
+    assert by_id["F5"]["type"] == "spec_curve"
+    assert by_id["F5"]["analysis"] == "规格曲线说明"
+    assert by_id["F1"]["type"] == "coefplot"  # 既有语义不变
+
+
 def test_manifest_does_not_draw_new_images(run_dir):
     _, d = run_dir
     figs = d / "paper" / "figures"

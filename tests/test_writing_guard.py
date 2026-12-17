@@ -162,3 +162,59 @@ def test_source_policy_switch():
     up = SourcePolicy.for_study(Study(data_source="upload", has_truth=False))
     assert syn.is_demo and syn.demo_banner
     assert not up.is_demo and not up.demo_banner
+
+
+# ---- 课程资料规范提醒：变量定义三要素 / 前视偏差 / 组间差异检验（均低危、不阻塞）----
+def test_variable_definition_missing_source_is_low_advice(results_dir):
+    tex = _paper(
+        "\\section{数据与变量}\n\\subsection{变量定义}\n"
+        "表列出各变量的定义与口径，因变量为 quality，核心解释变量为 tfp。"
+    )
+    r = guard(tex, results_dir, Study(data_source="upload", has_truth=False))
+    vd = [f for f in r["findings"] if f["check"] == "variable_definition"]
+    assert vd and any("来源" in f["message"] for f in vd)
+    assert all(f["severity"] == "low" for f in vd)
+    assert r["ok"]  # 低危提醒不阻塞
+
+
+def test_variable_definition_complete_passes(results_dir):
+    tex = _paper(
+        "\\section{数据与变量}\n"
+        "数据来自企业数据库，原始文件由作者整理。表列出各变量的定义与构造口径。"
+    )
+    r = guard(tex, results_dir, Study(data_source="upload", has_truth=False))
+    assert not any(f["check"] == "variable_definition" for f in r["findings"])
+
+
+def test_variable_definition_absent_section_skipped(results_dir):
+    """两节验收稿没有数据与变量章节，规范提醒不适用。"""
+    r = guard(_paper("基准回归结果如下。"), results_dir, Study(data_source="upload", has_truth=False))
+    assert not any(f["check"] == "variable_definition" for f in r["findings"])
+
+
+def test_lookahead_without_timing_is_low_advice(results_dir):
+    tex = _paper("机制分析讨论该渠道与企业质量之间的正向关联，传导路径清晰。")
+    r = guard(tex, results_dir, Study(data_source="upload", has_truth=False))
+    la = [f for f in r["findings"] if f["check"] == "lookahead"]
+    assert len(la) == 1 and la[0]["severity"] == "low"
+    assert r["ok"]
+
+
+def test_lookahead_with_lag_passes(results_dir):
+    tex = _paper("机制检验表明该渠道促进创新，核心解释变量滞后 1 期进入回归。")
+    r = guard(tex, results_dir, Study(data_source="upload", has_truth=False))
+    assert not any(f["check"] == "lookahead" for f in r["findings"])
+
+
+def test_group_diff_test_missing_is_low_advice(results_dir):
+    tex = _paper("异质性分析显示，分样本回归中两组系数明显不同。")
+    r = guard(tex, results_dir, Study(data_source="upload", has_truth=False))
+    gd = [f for f in r["findings"] if f["check"] == "group_diff_test"]
+    assert len(gd) == 1 and gd[0]["severity"] == "low"
+    assert r["ok"]
+
+
+def test_group_diff_test_with_interaction_passes(results_dir):
+    tex = _paper("异质性分析显示两组系数不同，交互项检验确认组间差异显著。")
+    r = guard(tex, results_dir, Study(data_source="upload", has_truth=False))
+    assert not any(f["check"] == "group_diff_test" for f in r["findings"])

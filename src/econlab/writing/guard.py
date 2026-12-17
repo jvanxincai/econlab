@@ -199,6 +199,83 @@ def check_gap_chain(text: str) -> list[dict]:
     return []
 
 
+def _chapter_text(tex: str, *titles: str) -> str:
+    """切出指定章节的正文（从匹配的 \\section 到下一个 \\section）。"""
+    alts = "|".join(re.escape(t) for t in titles)
+    m = re.search(rf"\\section\{{(?:{alts})\}}(.*?)(?=\\section\{{|\\end{{document}})", tex, re.S)
+    return m.group(1) if m else ""
+
+
+def check_variable_definition(text: str) -> list[dict]:
+    """变量定义三要素（Variable / Definition / Source）规范提醒。
+
+    课程资料《数据分析的常见流程》要求变量表同时给出「怎么定义」与「数据从哪来」。
+    只做代码能可靠判断的事：若存在数据与变量章节，就要求其中同时出现定义口径词与
+    来源词；缺任一类记低危提醒，不阻塞构建（那属于模型评审与人工的事）。
+    没有该章节（如只写两节的验收稿）则不适用，直接跳过。
+    """
+    chapter = _chapter_text(text, "数据与变量", "数据来源与变量构造")
+    if not chapter:
+        return []
+    plain = _strip_tex(chapter)
+    found = []
+    if not any(k in plain for k in ("定义", "口径", "衡量", "测度", "构造")):
+        found.append(_finding(
+            "variable_definition", SEV_LOW,
+            "数据与变量章节缺少变量定义口径（变量如何衡量/构造）",
+        ))
+    if not any(k in plain for k in ("来源", "数据库", "原始", "整理", "文件", "CSMAR", "Wind", "国泰安", "锐思", "提供")):
+        found.append(_finding(
+            "variable_definition", SEV_LOW,
+            "数据与变量章节缺少数据来源说明（Variable/Definition/Source 的 Source）",
+        ))
+    return found
+
+
+def check_lookahead(text: str) -> list[dict]:
+    """前视偏差警示：机制/方向性叙述必须交代变量时点口径。
+
+    课程资料的另一条规范：用当期 X 解释当期 Y 时，须说明变量测量时点或做滞后处理，
+    否则可能把未来信息用在当期决策上。仅当出现机制/方向性表述却全文找不到任何时点
+    词时记低危提醒——有任一滞后/时点措辞即视为已交代，避免误伤。
+    """
+    plain = _strip_tex(text)
+    mechanism = any(k in plain for k in ("机制", "传导", "中介", "渠道", "作用于", "如何影响"))
+    directional = any(k in plain for k in ("促进", "提升", "降低", "影响", "导致", "正向关联"))
+    if not (mechanism and directional):
+        return []
+    timing = ("时点", "同一期", "同一年", "当期", "滞后", "前一期", "上一期",
+              "前视", "事前", "t-1", "t−1", "测量时点", "发生在")
+    if any(k in plain for k in timing):
+        return []
+    return [_finding(
+        "lookahead", SEV_LOW,
+        "有机制/方向性叙述但未交代变量测量时点或滞后处理，存在前视偏差风险",
+    )]
+
+
+def check_group_diff_test(text: str) -> list[dict]:
+    """分组描述统计须报组间差异检验（diff / t-test）规范提醒。
+
+    课程资料要求分组比较不能只列两组系数就说「不同」。仅当存在异质性分组比较，
+    却找不到任何组间差异检验或等价的统计检验词时记低危提醒；正文明确写了所用
+    检验（交互项/suest/Chow/bootstrap 等）即通过。
+    """
+    plain = _strip_tex(text)
+    het = any(k in plain for k in ("异质性", "分组", "分样本", "按产权", "按规模"))
+    compared = any(k in plain for k in ("组间", "两组", "系数差异", "明显不同", "显著差异"))
+    if not (het and compared):
+        return []
+    tests = ("组间差异检验", "交互项", "suest", "Chow", "似无相关", "Permutation",
+             "置换检验", "bootstrap", "Bootstrap", "t 检验", "t检验", "均值差")
+    if any(k in plain for k in tests):
+        return []
+    return [_finding(
+        "group_diff_test", SEV_LOW,
+        "异质性分组比较缺少组间差异检验（diff/t-test）说明",
+    )]
+
+
 def check_demo_banner(text: str, policy: SourcePolicy, *, is_truth_benchmark: bool = False) -> list[dict]:
     """B 定位：合成数据必须在首页显著标注演示数据。
 
@@ -258,6 +335,12 @@ def guard(
     if literature_tex:
         findings += check_gap_chain(literature_tex)
 
+    # 课程资料规范提醒（Variable/Definition/Source、前视偏差、组间差异检验）：
+    # 全部为 low，不阻塞构建，但进入报告供改写层与用户核查。
+    findings += check_variable_definition(main_tex)
+    findings += check_lookahead(main_tex)
+    findings += check_group_diff_test(main_tex)
+
     high = sum(1 for f in findings if f["severity"] == SEV_HIGH)
     return {
         "ok": high == 0,
@@ -271,6 +354,9 @@ def guard(
             "demo_banner": not any(f["check"] == "demo_banner" for f in findings),
             "anti_ai": not any(f["check"] == "ai_tell" for f in findings),
             "claim_evidence": not any(f["check"] == "claim_evidence" for f in findings),
+            "variable_definition": not any(f["check"] == "variable_definition" for f in findings),
+            "lookahead": not any(f["check"] == "lookahead" for f in findings),
+            "group_diff_test": not any(f["check"] == "group_diff_test" for f in findings),
         },
         "ai_tell_score": score_from_findings(ai_findings),
         "counts": {"high": high, "medium": sum(1 for f in findings if f["severity"] == SEV_MED),

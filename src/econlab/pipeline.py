@@ -56,7 +56,13 @@ FIGURE_TITLES = {
     "coefplot": "跨设定系数图",
     "placebo": "安慰剂检验系数分布",
     "event_study": "事件研究（动态效应）",
+    "binscatter": "分箱散点（变量关系形态）",
+    "spec_curve": "规格曲线（设定敏感度）",
 }
+
+# F4/F5 是按需生成的「按论证任务选图」：只有真的落盘才进 manifest，
+# 缺省不存在，不改变既有运行的图形清单（F1/F2/F3 语义保持不变）。
+_OPTIONAL_FIGURES = {"F4": "binscatter", "F5": "spec_curve"}
 
 
 def _read_json(path: Path) -> dict:
@@ -135,6 +141,14 @@ def _figure_list(paper_dir: Path, config: dict) -> list[dict]:
                 text = ana.read_text(encoding="utf-8").strip()
                 if text:
                     item["analysis"] = text
+            out.append(item)
+    for fid, ftype in _OPTIONAL_FIGURES.items():
+        if (paper_dir / "figures" / f"{fid}.png").exists():
+            item = {"id": fid, "type": ftype, "title": FIGURE_TITLES[ftype],
+                    "png": f"paper/figures/{fid}.png"}
+            ana = paper_dir / "figures" / f"{fid}.analysis.txt"
+            if ana.exists() and ana.read_text(encoding="utf-8").strip():
+                item["analysis"] = ana.read_text(encoding="utf-8").strip()
             out.append(item)
     return out
 
