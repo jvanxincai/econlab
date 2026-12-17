@@ -1787,6 +1787,7 @@ $a \times b = {indirect:.4f}$，约占总效应 {p.c(f"{tid}_s1")} 的 {100 * sh
     # 第二个中介变量只报数，不再重复一遍方法论
     if len(items) > 1:
         extra = []
+        more_tables = []
         for other in items[1:]:
             oa = other.get("a")
             ob = other.get("b")
@@ -1798,8 +1799,13 @@ $a \times b = {indirect:.4f}$，约占总效应 {p.c(f"{tid}_s1")} 的 {100 * sh
                 if other.get("share") is not None and other.get("sobel_z") is not None
                 else f"{other['mediator']}渠道的间接效应为 {oa * ob:.4f}"
             )
+            # 渲染层会为每条中介链建一张三步法表（T6a/T6b/...），正文必须逐张
+            # 引用，否则 verify 会判「已生成但未插入正文」。早先只给第一条
+            # 中介写了占位符，第二条起的表就有了算出来却进不了正文的缺陷。
+            more_tables.append(_tab(other["table"]))
         if extra:
             parts.append("同一设定下再检验一条渠道：" + "；".join(extra) + "。两条渠道的相对大小可以直接比较，因为它们以同一个总效应为分母。")
+        parts.extend(more_tables)
     return "\n\n".join(parts)
 
 
