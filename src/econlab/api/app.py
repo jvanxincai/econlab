@@ -240,9 +240,24 @@ def parse_brief_api(req: BriefRequest) -> dict:
         built = demo_columns()
         columns = built["columns"]
         guess = built["design"]
-    result = parse_brief(req.text, columns, guess)
+    # 方式1：优先 LLM 语义解析（认得出「全要素生产率→tfp」这类中文概念），
+    # 无密钥/余额不足/超时/格式异常一律回退规则版，绝不阻塞输入链路。
+    result = None
+    engine = "rules"
+    try:
+        from ..brief_llm import parse_brief_llm
+        llmed = parse_brief_llm(req.text, columns)
+        if llmed is not None:
+            # LLM 解析出的列画像没带 guess，用规则版兜底把因变量补上（若 LLM 没认出）
+            result = llmed
+            engine = "llm"
+    except Exception as exc:  # noqa: BLE001 - LLM 是增强，失败必须静默降级
+        print(f"[brief] LLM 解析失败，回退规则版：{type(exc).__name__}: {exc}")
+    if result is None:
+        result = parse_brief(req.text, columns, guess)
     return {
         **result.to_dict(),
+        "engine": engine,
         "source": source,
         "columns": [c.get("name") for c in columns if c.get("name")],
     }

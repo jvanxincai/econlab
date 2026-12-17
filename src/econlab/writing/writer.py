@@ -26,7 +26,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .anti_ai import AI_TELL_PATTERNS, audit as audit_ai, format_findings
-from .contracts import BANNED_PHRASES, CLAIM_STRENGTH, SourcePolicy, max_allowed_strength
+from .contracts import (
+    BANNED_PHRASES, CLAIM_STRENGTH, SourcePolicy,
+    is_causal_assertion, max_allowed_strength,
+)
 
 # 全局行文规范。
 # 2026-12-10 校正：早期版本把「学术写作规范」误当成 AI 腔禁掉（贡献段、假说验证
@@ -897,6 +900,15 @@ def make_writer(*, enabled: bool = True) -> Any | None:
                 esc = _escalation_hit(out, main_text, vocab)
                 if esc:
                     return f"SOFT:断言强度越界回退：{esc}"
+            # 因果措辞：证据等级不支持外生识别时，改写稿不得出现真实因果断言。
+            # 与门禁共用 is_causal_assertion——讨论识别条件的句子、假说命题、
+            # 带作者年份的文献转述都已豁免，不会误伤；命中则走 SOFT 让复审降级。
+            # 理论章例外：假说本身即因果命题，放宽（与 guard 的理论章豁免一致）。
+            if canonical != "理论分析与研究假设" and max_allowed_strength(plan) != "causal":
+                for w, need in CLAIM_STRENGTH.items():
+                    if need == "causal" and is_causal_assertion(out, w):
+                        return (f"SOFT:因果措辞越界回退：{w}——请改为「与……显著相关」"
+                                "「在控制……后同向变化」等相关表述，不改数字与变量名")
             hit = _banned_hit(out, policy, is_truth_benchmark=is_truth_benchmark)
             if hit:
                 return f"SOFT:命中禁用词回退：{hit}"

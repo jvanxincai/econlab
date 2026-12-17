@@ -25,7 +25,7 @@ from .contracts import (
     LockedZone,
     SourcePolicy,
     extract_locked,
-    is_causal_use_of_shi,
+    is_causal_assertion,
     max_allowed_strength,
 )
 
@@ -147,18 +147,26 @@ def check_citations(text: str, *, require_cite: bool = True) -> list[dict]:
 
 
 def check_claim_strength(text: str, plan: dict[str, Any]) -> list[dict]:
-    """因果词越界：没做外生识别却写"导致/使/归因于"。"""
+    """因果词越界：没做外生识别却把本文结果写成因果断言。
+
+    两处语境豁免：①「要被解释为因果效应，需要…」「把条件相关说成因果效应是过度声明」
+    这类讨论识别条件的句子本身在否定因果解释；② 假说命题（假说1：X 促进 Y）与带作者
+    年份的文献转述都是合规写法。判定与改写层共用 is_causal_assertion。
+    """
     found = []
     allowed = max_allowed_strength(plan)
     rank = {"none": 0, "contextual": 1, "observational": 2, "direct": 3, "causal": 4}
-    plain = _strip_tex(text)
+    # 理论章按体裁是因果机制推演（假说本身即"X 通过 M 促进 Y"的因果命题），
+    # 用「降低沉没成本/提高技术含量」是规范写法，不是对本文实证结果的断言。
+    # 与 claim_evidence 的理论章豁免一致：剔除该节正文，其余章节照常严格检查。
+    theory = _theory_section_text(text)
+    body = text.replace(theory, " ") if theory else text
+    plain = _strip_tex(body)
     if rank[allowed] < rank["causal"]:
         for word, need in CLAIM_STRENGTH.items():
             if need != "causal":
                 continue
-            # 单字「使」需搭配级判定，避免「使用/即使/促使」等高频非因果词误伤
-            hit = is_causal_use_of_shi(plain) if word == "使" else word in plain
-            if hit:
+            if is_causal_assertion(plain, word):
                 found.append(_finding(
                     "causal_overreach", SEV_HIGH,
                     f"未做外生识别（当前最高证据：{allowed}），但出现因果断言「{word}」",

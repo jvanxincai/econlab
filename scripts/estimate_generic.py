@@ -113,6 +113,7 @@ def _cluster_bootstrap(
     b: float,
     reps: int = 500,
     seed: int = 20260101,
+    time_budget_s: float = 90.0,
 ) -> dict:
     """按聚类层级重抽的百分位 Bootstrap，估计间接效应 ``a*b`` 的抽样分布。
 
@@ -121,6 +122,14 @@ def _cluster_bootstrap(
 
     先做一次全样本估计，与 pyfixest 的 a、b 对照；对不上（例如固定效应没收敛）就返回空，
     宁可这条检验不报，也不报一个与自己主结果不自洽的区间。
+
+    **计算量保护**：每次重抽都要在重抽样本上重做双向固定效应去均值（21 列 × 交替投影），
+    20 万行 × 4 万聚类下 500 次要 400+ 秒，会把整个估计子进程拖到超时被杀（表现为
+    423 秒异常退出、_plan.json 没写出）。这里加两道闸：
+    ① 按样本规模自适应降低目标次数（大样本 200 次足够稳）；
+    ② 硬时间预算 ``time_budget_s``，到点就用已完成的 draws 收尾，
+    只要 ≥50 次照样给置信区间，并在结果里记下实际次数与"是否被预算截断"。
+    统计上 200 次重抽的百分位区间与 500 次差异极小，牺牲的那点精度远小于"整条检验丢失"。
     """
     cols = [y, key, med, *controls, *fe, *([cluster] if cluster else [])]
     df = data[[c for c in dict.fromkeys(cols) if c in data.columns]].dropna()
@@ -175,9 +184,22 @@ def _cluster_bootstrap(
     members = [order[bounds[i]: bounds[i + 1]] for i in range(cl_codes.max() + 1)]
     members = [m for m in members if len(m)]
 
+    # 自适应次数：大样本下双 FE 去均值很贵，200 次的百分位区间已足够稳定。
+    n = len(df)
+    if n >= 100_000:
+        reps = min(reps, 200)
+    elif n >= 30_000:
+        reps = min(reps, 300)
+
     rng = np.random.default_rng(seed)
     draws: list[float] = []
-    for _ in range(reps):
+    deadline = time.monotonic() + time_budget_s
+    hit_budget = False
+    for i in range(reps):
+        # 每 10 次查一次时钟：到预算就停，用已完成的 draws 收尾，不让子进程被拖垮。
+        if i and i % 10 == 0 and time.monotonic() > deadline:
+            hit_budget = True
+            break
         pick = rng.integers(0, len(members), len(members))
         idx = np.concatenate([members[i] for i in pick])
         try:
@@ -198,6 +220,7 @@ def _cluster_bootstrap(
         "boot_ci_hi": float(hi),
         "boot_p": float(min(1.0, p)),
         "boot_cluster": cluster or "观测",
+        "boot_budget_hit": bool(hit_budget),
     }
 
 

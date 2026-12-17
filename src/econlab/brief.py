@@ -22,13 +22,13 @@ from difflib import SequenceMatcher
 from typing import Any
 
 _SPLIT_NAME = re.compile(r"[、,，;；/]|以及|并且|和|及|与")
-_TRIM = re.compile(r"^(?:把|将|以|用|采用|选取|选|取|作为|为|是|包括)+|(?:的)?(?:变量|指标|这一列|这个变量|列)$")
+_TRIM = re.compile(r"^(?:把|将|以|用|采用|选取|选|取|加入|包括|检验|做|在|对)+|(?:的)?(?:变量|指标|这一列|这个变量|列)$")
 _CLAUSE = re.compile(r"[，,。！？\n；;]")
 
 # 角色 -> 触发词。一个句子可能命中多个角色，按这里从上到下取第一个。
 _ROLE_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("outcome", ("被解释变量", "因变量", "结果变量")),
-    ("mediators", ("中介变量", "机制变量", "中介效应", "中介作用", "中介渠道", "传导机制", "作用机制")),
+    ("mediators", ("中介变量", "机制变量", "中介效应", "中介作用", "中介渠道", "传导机制", "作用机制", "机制作用", "的机制")),
     ("iv", ("工具变量", "iv估计", "IV估计")),
     ("cluster", ("聚类", "标准误聚")),
     ("fe", ("固定效应", "个体效应", "时间效应")),
@@ -80,6 +80,38 @@ _GROUP_VALUES = {
     "是否": ("是", "否"),
 }
 
+# 中文经济学概念 -> 常见英文列名/缩写线索。规则版在字面匹配失败后靠这层搭语义桥，
+# 让「全要素生产率→tfp」「盈利能力→roa」在无 LLM（余额不足/离线）时也能认出。
+# 每条是 (概念词, 可能出现的列名片段候选)，按出现顺序取第一个在数据里命中的。
+# 只在概念词**完整出现**在口语片段里时才触发，避免误伤。
+_CONCEPT_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("全要素生产率", ("tfp", "tfp_", "全要素")),
+    ("全要素", ("tfp",)),
+    ("产品质量", ("quality", "qual")),
+    ("创新质量", ("quality", "innov", "patent")),
+    ("盈利能力", ("roa", "roe", "profit", "margin")),
+    ("资产收益率", ("roa", "roe")),
+    ("资本深化", ("lncapint", "capint", "capital")),
+    ("资本密集", ("lncapint", "capint")),
+    ("企业规模", ("lnsize", "size", "asset")),
+    ("企业年龄", ("lnage", "age", "firmage")),
+    ("杠杆率", ("leverage", "lev", "debt")),
+    ("资产负债率", ("leverage", "lev")),
+    ("产权性质", ("soe", "ownership", "state")),
+    ("国有", ("soe",)),
+    ("上市", ("public", "list")),
+    ("合作研发", ("collab", "coop", "rd", "collaboration")),
+    ("合作广度", ("breadth", "scope", "coop")),
+    ("赫芬达尔", ("hhi",)),
+    ("行业集中", ("hhi",)),
+)
+
+# 列画像语义兜底：这些列通常扮演固定角色（无 LLM 时据此避免把 year 当解释变量）。
+_ROLE_HINTS = {
+    "time": ("year", "date", "时间", "年份", "年度"),
+    "id": ("id", "code", "编号", "标识"),
+}
+
 
 @dataclass
 class BriefResult:
@@ -125,6 +157,13 @@ class _Cols:
         hits = [c for c in self.names if c in name]
         if len(hits) == 1:
             return hits[0], "contains"
+        # 语义桥：中文经济学概念 -> 英文缩写列（无 LLM 时的关键兜底）。
+        for concept, hints in _CONCEPT_HINTS:
+            if concept in raw:
+                for hint in hints:
+                    for c in self.names:
+                        if hint.lower() in c.lower():
+                            return c, "concept"
         # 模糊匹配只用于「研发人员占比 vs 研发人员比重」这种轻微写法的差异。
         # 长句（如「某个不存在的变量为」）即便与某列字面接近也不能认——那会把
         # 一句没识别出来的描述硬塞进设计里，正是"编造"的一种。
@@ -326,7 +365,21 @@ def parse_brief(
                 outcome_from_text = True
                 _receipt(result, clause, role, hit, how, raw)
             elif role == "key":
-                if hit not in key and hit != outcome:
+                # 角色守卫：时间列（year）与个体 ID 列不该成为核心解释变量。
+                # 规则版曾把「全要素生产率为核心解释变量」里的 year 误认成 key，
+                # 静默跑出一个错误结果——这比不识别更糟，必须挡住。
+                lowered = hit.lower()
+                is_time_or_id = any(
+                    h in lowered for h in _ROLE_HINTS["time"] + _ROLE_HINTS["id"]
+                ) and cols.kind(hit) in {"num", "cat", "text"}
+                if is_time_or_id:
+                    _unresolved(result, clause, role, raw,
+                                f"「{hit}」是时间/标识列，不适合作为核心解释变量")
+                    continue
+                # 只排除"已被文本确认的"因变量；guess 的 y 只是占位，
+                # 别让它挡住用户明确指定的核心解释变量（曾把 tfp 误跳过→兜底成 year）。
+                blocked_outcome = outcome if outcome_from_text else None
+                if hit not in key and hit != blocked_outcome:
                     key.append(hit)
                     _receipt(result, clause, role, hit, how, raw)
             elif role == "controls":

@@ -188,3 +188,41 @@ print(json.dumps({
     assert set(out["fe"]["v7"]) == {"firm", "yr"}
     assert out["cluster"]["v1"] is None and out["cluster"]["v4"] == "firm"
     assert "firm" in out["cluster"]["v7"] and "yr" in out["cluster"]["v7"]
+
+
+@needs_analysis
+def test_bootstrap_time_budget_stops_early_without_crash():
+    """大数据下 500 次重抽会拖垮子进程；时间预算必须能提前收尾且结果自洽。
+
+    给一个较长样本 + 极短预算，验证：① 函数快速返回不崩；② 结果若非空，
+    带的 boot_reps 小于请求值、boot_budget_hit=True，且置信区间两端有序。
+    """
+    out = _run("""
+import importlib.util, tempfile, json, time
+import numpy as np, pandas as pd
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("estgen", Path("scripts/estimate_generic.py"))
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+
+rng = np.random.default_rng(7)
+n = 3000
+x = rng.normal(size=n)
+m = 0.6 * x + rng.normal(scale=0.5, size=n)
+y = 0.3 * m + rng.normal(scale=0.5, size=n)
+df = pd.DataFrame({"y": y, "x": x, "m": m, "c1": rng.normal(size=n),
+                   "firm": rng.integers(0, 400, n)})
+# 用已知的点估计附近值做 a、b（与组内估计一致即可通过对照）
+a = 0.6; b = 0.3
+t0 = time.monotonic()
+res = mod._cluster_bootstrap(df, y="y", key="x", med="m", controls=["c1"],
+                             fe=[], cluster="firm", a=a, b=b, reps=5000,
+                             time_budget_s=0.05)
+elapsed = time.monotonic() - t0
+print(json.dumps({"elapsed": round(elapsed, 2), "res": res}))
+""")
+    res = out["res"]
+    assert out["elapsed"] < 20, f"预算没起作用，耗时 {out['elapsed']}s"
+    if res:
+        assert res.get("boot_budget_hit") is True
+        assert res["boot_reps"] < 5000
+        assert res["boot_ci_lo"] <= res["boot_ci_hi"]

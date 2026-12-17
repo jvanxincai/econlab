@@ -177,6 +177,48 @@ def is_causal_use_of_shi(text: str) -> bool:
     return False
 
 
+# ------------------------------------------------------------------ 因果断言语境
+# 门禁早期用裸子串匹配因果词，把三类合规写法误判成 causal_overreach(high)：
+# ① 否定/条件句（「要被解释为因果效应，需要条件独立假设成立」）；
+# ② 假说命题（「假说1：tfp 能够促进……」——CSSCI 理论章的标准写法）；
+# ③ 文献转述（「李雪松等（2022）发现……提升了……」——观点归属明确）。
+# 这些都不是本文对自身数据的因果断言。门禁与改写层共用本函数，
+# 保证「检测器判越界」与「改写层需降级」两个判断完全一致。
+_NEGATION_MARKERS = (
+    "不能", "不得", "不应", "不宜", "不是", "并非", "而非", "避免", "未必", "难以",
+    "要被解释", "需要条件", "条件独立", "过度声明", "而不用", "一律使用", "谨慎", "说成",
+)
+_HYPOTHESIS_RE = re.compile(r"假说\s*\d+\s*[:：]")
+_CITED_YEAR_RE = re.compile(r"(?:等)?[（(](?:19|20)\d{2}[)）]")
+_ATTRIBUTION_VERBS = ("发现", "指出", "表明", "证实", "认为", "显示")
+
+
+def _cx_sentences(text: str) -> list[str]:
+    """按中文句末标点切句；因果词只在所在句内判定语境。"""
+    return [s for s in re.split(r"(?<=[。！？；])", text) if s.strip()]
+
+
+def is_causal_assertion(text: str, word: str) -> bool:
+    """文本中是否存在由 ``word`` 构成的真实因果断言（已排除合规语境）。
+
+    供门禁（避免误报）与写作层（触发措辞降级）共用，二者判定必须一致。
+    """
+    for sent in _cx_sentences(text):
+        if word == "使":
+            if not is_causal_use_of_shi(sent):
+                continue
+        elif word not in sent:
+            continue
+        if _HYPOTHESIS_RE.search(sent):
+            continue
+        if any(m in sent for m in _NEGATION_MARKERS):
+            continue
+        if _CITED_YEAR_RE.search(sent) and any(v in sent for v in _ATTRIBUTION_VERBS):
+            continue
+        return True
+    return False
+
+
 def max_allowed_strength(plan: dict[str, Any]) -> str:
     """本次运行实际做了什么识别，决定正文最高能用到哪个强度。"""
     if plan.get("t7") or plan.get("did"):  # 外生冲击 DID

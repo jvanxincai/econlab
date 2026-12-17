@@ -115,6 +115,30 @@ def test_shi_as_causal_verb_still_flagged(results_dir, body):
     assert any(f["check"] == "causal_overreach" for f in r["findings"]), body
 
 
+# ---- 因果措辞语境豁免：讨论识别条件 / 假说 / 文献转述不是本文的因果断言 ----
+@pytest.mark.parametrize("body", [
+    r"$\beta_1$ 要被解释为因果效应，需要条件独立假设成立。",
+    "把条件相关说成因果效应，是实证研究最常见的过度声明。",
+    "假说1：tfp能够促进企业quality提升。",
+    "假说2：tfp通过提高roa促进企业quality。",
+    "李雪松等（2022）发现，融入外部创新网络显著提升了企业的创新绩效。",
+])
+def test_causal_words_in_safe_contexts_not_flagged(results_dir, body):
+    """识别讨论句/假说命题/带年份归属的文献转述不应判为因果越界。"""
+    r = guard(_paper(body), results_dir, Study(data_source="synthetic"), plan={})
+    assert not any(f["check"] == "causal_overreach" for f in r["findings"]), (body, r["findings"])
+
+
+@pytest.mark.parametrize("body", [
+    "回归结果显示，合作研发显著促进了企业创新质量。",
+    "估计表明该政策降低了企业融资约束。",
+])
+def test_real_causal_assertion_still_flagged(results_dir, body):
+    """实证章节里对本文结果的真实因果断言仍须拦截。"""
+    r = guard(_paper(body), results_dir, Study(data_source="synthetic"), plan={})
+    assert any(f["check"] == "causal_overreach" for f in r["findings"]), body
+
+
 def test_banned_engineering_claim(results_dir):
     tex = _paper("本文的贡献在于全部表格与正文数字由同一套结果文件生成。")
     r = guard(tex, results_dir, Study(data_source="synthetic"))

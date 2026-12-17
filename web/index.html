@@ -735,6 +735,11 @@ h3.sub { font-family: var(--mono); font-size: 9.5px; letter-spacing: .12em; colo
 
 /* blueprint */
 .blueprint { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 9px; }
+.bp-fold > summary { cursor: pointer; list-style: none; font-size: 12px; font-weight: 500; color: var(--ink, #efe9dc); background: var(--panel, #232d28); border: 1px solid var(--line, #3a463f); border-radius: 10px; padding: 9px 12px; margin-bottom: 9px; }
+.bp-fold > summary::-webkit-details-marker { display: none; }
+.bp-fold > summary::before { content: "▾ "; font-size: 11px; }
+.bp-fold:not([open]) > summary::before { content: "▸ "; }
+.bp-fold > summary .hint { font-weight: 400; font-size: 10.5px; }
 .bp-card {
   background: #1c2621; color: #efe9dc; border-radius: 16px; padding: 19px 18px 17px;
   box-shadow: 0 16px 40px rgba(24,33,30,.12);
@@ -962,10 +967,7 @@ pre.json::selection { background: #3c5a4c; }
       <div class="form" data-step="1">
         <div class="form-kicker">PAPER WORKFLOW · 可复核论文</div>
         <h2>把研究设计，变成一篇可复核的论文。</h2>
-        <p class="hint">
-          标题、变量名会写进摘要与全部章节；<b>模型设定</b>决定论文里跑哪几个回归、表格有哪几列。
-          右侧的「研究蓝图」会随设定实时更新——提交前先看一遍。
-        </p>
+        <p class="hint">一句话描述或逐项勾选都可以；设定会写进摘要、正文和回归表。右侧「研究蓝图」可展开核对。</p>
 
         <!-- 分步向导：按「设定 → 变量 → 分析」三步走，每步只显示一组字段，
              右侧研究蓝图始终可见。所有字段 id 与数据收集逻辑不变。 -->
@@ -988,7 +990,8 @@ pre.json::selection { background: #3c5a4c; }
             <div class="quickrow" style="margin-top:8px">
               <span class="hint" id="brief-source-hint">将按当前数据源识别变量</span>
               <span class="sp"></span>
-              <button class="ghost small" id="brief-parse">识别并填入</button>
+              <button class="ghost small" id="brief-parse">识别并填入，再逐项核对</button>
+              <button class="ghost small" id="brief-run" title="识别后直接跑出结果，不再逐项核对">识别并直接生成 →</button>
             </div>
             <div id="brief-feedback" class="hint" style="margin-top:10px"></div>
           </div>
@@ -1008,7 +1011,7 @@ pre.json::selection { background: #3c5a4c; }
           </div>
         </details>
 
-        <h2 data-wiz="1" style="margin-top:18px">① 逐项勾选（也可以直接改上面填入的设定）</h2>
+        <h2 data-wiz="1" style="margin-top:18px;font-size:15px">核对与精调设定 <span class="hint" style="font-weight:400">（文字已填入，可在这里逐项修改）</span></h2>
 
         <!-- 复现包：论文 PDF / Word / Stata do / 分析面板。跑完之后常驻在右栏，
              不用再切到别的标签页去找文件。 -->
@@ -1264,23 +1267,26 @@ pre.json::selection { background: #3c5a4c; }
         <div class="err-box" id="form-err"></div>
       </div>
       <aside class="blueprint" aria-label="研究蓝图">
-        <div class="bp-card">
-          <div class="bp-kicker">RESEARCH BLUEPRINT</div>
-          <h3>研究蓝图</h3>
-          <p class="bp-sub">设定一变，这里同步更新。提交前先看一遍。</p>
-          <div class="bp-formula" id="bp-formula">先选择数据与变量。</div>
-          <div class="bp-grid">
-            <div><span>设计</span><b id="bp-kind">面板回归</b></div>
-            <div><span>预计篇幅</span><b id="bp-pages">6–8 页</b></div>
-            <div><span>固定效应</span><b id="bp-fe">未选</b></div>
-            <div><span>聚类</span><b id="bp-cluster">未选</b></div>
+        <details class="bp-fold" open>
+          <summary>提交前核对设定 <span class="hint">（设定一变，这里同步更新）</span></summary>
+          <div class="bp-card">
+            <div class="bp-kicker">RESEARCH BLUEPRINT</div>
+            <h3>研究蓝图</h3>
+            <p class="bp-sub">设定一变，这里同步更新。提交前先看一遍。</p>
+            <div class="bp-formula" id="bp-formula">先选择数据与变量。</div>
+            <div class="bp-grid">
+              <div><span>设计</span><b id="bp-kind">面板回归</b></div>
+              <div><span>预计篇幅</span><b id="bp-pages">6–8 页</b></div>
+              <div><span>固定效应</span><b id="bp-fe">未选</b></div>
+              <div><span>聚类</span><b id="bp-cluster">未选</b></div>
+            </div>
+            <div class="bp-plan" id="bp-plan"></div>
+            <div class="bp-check-title">提交前检查</div>
+            <ul class="bp-checks" id="bp-checks"></ul>
+            <div class="bp-tip">正文数字来自 <code>results/*.json</code>；勾了但跑不出的列会在正文解释原因。</div>
           </div>
-          <div class="bp-plan" id="bp-plan"></div>
-          <div class="bp-check-title">提交前检查</div>
-          <ul class="bp-checks" id="bp-checks"></ul>
-          <div class="bp-tip">正文数字来自 <code>results/*.json</code>；勾了但跑不出的列会在正文解释原因。</div>
-        </div>
-        <div class="bp-mini"><i class="bp-mini-dot"></i><span id="bp-data">数据：内置示例</span></div>
+          <div class="bp-mini"><i class="bp-mini-dot"></i><span id="bp-data">数据：内置示例</span></div>
+        </details>
       </aside>
       </div>
     </div>
@@ -3487,10 +3493,10 @@ async function submitComponents() {
 }
 if ($("#submit-components")) $("#submit-components").onclick = submitComponents;
 
-$("#brief-parse").onclick = async () => {
+async function runBriefParse({ autoRun = false } = {}) {
   const text = $("#brief-text").value.trim();
   const fb = $("#brief-feedback");
-  if (!text) { fb.innerHTML = `<span style="color:#b91c1c">请先写下研究描述</span>`; return; }
+  if (!text) { fb.innerHTML = `<span style="color:#b91c1c">请先写下研究描述</span>`; return null; }
   fb.textContent = "正在识别…";
   try {
     const res = await fetch("/api/brief/parse", {
@@ -3502,11 +3508,27 @@ $("#brief-parse").onclick = async () => {
     if (!res.ok) throw new Error(data.detail || "识别失败");
     applyBrief(data);
     renderBriefFeedback(data);
-    wizTip("识别结果已填入各步骤的字段。点「下一步」逐项核对变量与模型、分析方案，再提交。");
+    if (autoRun) {
+      // 自动模式：用识别出的变量生成一个贴合的题目，避免沿用页面默认的示例题目。
+      const d = data.design || {};
+      const k = (d.key || [])[0] || "";
+      const y = d.outcome || "";
+      if (y && k && $("#f-title")) {
+        $("#f-title").value = `${k}与${y}：基于面板数据的实证研究`;
+      }
+      wizTip("识别完成，正在按这套设定生成结果…");
+      await submit();  // 复用同一套提交/校验/进度逻辑
+    } else {
+      wizTip("识别结果已填入各步骤的字段。点「下一步」逐项核对变量与模型、分析方案，再提交。");
+    }
+    return data;
   } catch (e) {
     fb.innerHTML = `<span style="color:#b91c1c">识别失败：${escHtml(e.message)}</span>`;
+    return null;
   }
-};
+}
+if ($("#brief-parse")) $("#brief-parse").onclick = () => runBriefParse({ autoRun: false });
+if ($("#brief-run")) $("#brief-run").onclick = () => runBriefParse({ autoRun: true });
 
 const stripSuffix = (t) => String(t || "").replace(/(对数|水平|比率|指数|总额|增速)$/, "");
 
