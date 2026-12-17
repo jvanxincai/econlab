@@ -132,6 +132,7 @@ econlab 是一个面向**应用微观计量**的研究工作台。它不满足�
 | 报告层      | `report/`                                | booktabs 渲染、系数图、正文组装、LaTeX 编译、Stata do、pandoc 转 Word |
 | 写作层      | `writing/`                               | 保真门禁 + LLM 改写 + 文献检索工具调用                             |
 | 文献层      | `literature/`                            | 主题检索、元数据核验、观点归属、中文主题英译                               |
+| 文本变量层   | `textvar.py` / `scripts/textvar_run.py`  | 文本→数值变量（词典/TF-IDF/主题/复杂度），FE 吸收检测 + 暴露度交互，可选出 T10      |
 
 ### 系统数据流
 
@@ -420,6 +421,17 @@ econlab/
 ```
 
 生成 F4 **分箱散点**（核心解释变量对因变量、按分位数分箱并残差化控制变量，先看清关系形态再决定线性设定）与 F5 **规格曲线**（同一系数在一串设定下的估计按大小排序并带 95% 置信区间，看结论是集中还是随设定摆动）。两图都只读现成的 `data/panel.csv` 与 `results/*.json`，与表格同源；缺数据会打印跳过原因、不影响其它产物。落盘后 manifest 自动收录到「图表」（F4/F5 是可选图，缺省不存在），写进 `figures/F4|F5.analysis.txt` 的批注同样出现在网页卡片，不进期刊正文。图型选型来自写作课程资料，与正文原有的 F1 系数图 / F2 安慰剂 / F3 事件研究互补。
+
+**文本即变量（text-as-variable）**：`src/econlab/textvar.py` 把非结构化文本转成可进回归的数值列，覆盖课程资料的方法谱系——词典语调（正/负词占比、净语调）、TF-IDF 关键词强度、主题命中占比、文本复杂度（字数/句数/平均句长），并能直接从一份**已完成的文本分析结果 JSON**（如按年计数的政策文本分析）构造年度变量（政策密度 `tvf_docs`、经济政策不确定性 `tvf_epu`、主题集中度 HHI 等）。全离线、不花任何 LLM 余额。
+
+对已完成的 run，一条命令把文本变量接进回归：
+
+```bash
+.venv-analysis/Scripts/python.exe scripts/textvar_run.py \
+    --run runs/<id> --analysis 文本分析结果.json --exposure soe
+```
+
+脚本按年合并文本变量；**关键计量约束**：年度宏观变量（如 EPU）在「企业 FE + 年份 FE」下会被年份 FE 完全吸收——`check_absorption` 显式报警，并用 `add_exposure_interaction` 生成「文本变量 × 企业暴露度」交互项（EPU 文献标准做法）使其可识别。产出：一张可溯源的 `results/T10.json`（含核心变量与文本变量系数，manifest 自动收录到网页「结果」区）、增强面板 `data/panel_textvar.csv`、变量定义表 `results/textvar_definitions.csv` 与执行记录 `results/textvar_meta.json`。这是**独立 opt-in 附录**，不改主回归、不塞进论文正文。Python API：`from_analysis_result` / `from_documents` / `check_absorption` / `add_exposure_interaction`。
 
 ### 结果在哪里
 
