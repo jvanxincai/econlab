@@ -9,11 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
-import sys
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
@@ -24,7 +22,6 @@ from ..design import Design
 
 ROOT = Path(__file__).resolve().parents[3]
 WEB = ROOT / "web" / "index.html"
-CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 app = FastAPI(title="econlab", version="0.2.0", docs_url="/api/docs")
 _RUNNERS: dict[str, pipeline.Runner] = {}
@@ -306,95 +303,6 @@ def quick_run(req: QuickRequest) -> dict:
         return quick.run(req.prompt, req.source)
     except quick.QuickError as exc:
         raise HTTPException(400, str(exc)) from exc
-
-
-@app.post("/api/textvar")
-async def textvar_run(
-    run_id: str = Form(...),
-    analysis: UploadFile = File(...),
-    var: str = Form("tvf_epu"),
-    exposure: str = Form(""),
-) -> dict:
-    """文本分析结果 JSON -> 年度文本变量 -> 回归 T10。
-
-    在分析子进程里跑 ``scripts/textvar_run.py``（web 进程不 import pandas）。
-    要求 run 已存在并有 ``data/panel.csv``；上传的 JSON 需含 year_counts。
-    返回系数、公式、变量定义表与 FE 吸收警示，供前端展示。
-    """
-    import subprocess
-
-    run_dir = pipeline.RUNS / run_id
-    if not run_dir.exists() or not (run_dir / "data" / "panel.csv").exists():
-        raise HTTPException(404, f"run {run_id} 不存在或没有分析面板，请先完成一次运行")
-    blob = await analysis.read()
-    if len(blob) > 8 * 1024 * 1024:
-        raise HTTPException(400, "文本分析结果 JSON 超过 8 MB")
-    try:
-        data = json.loads(blob)
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        raise HTTPException(400, "上传的不是合法 JSON")
-    if not isinstance(data, dict) or not isinstance(data.get("year_counts"), dict):
-        raise HTTPException(400, "JSON 需含 year_counts 字段（按年计数的文本分析结果）")
-
-    # 分析 JSON 落到 run 目录，脚本按路径读取；文件名固定，重复上传覆盖。
-    ja = run_dir / "data" / "textvar_analysis.json"
-    ja.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-
-    cmd = [
-        _analysis_py(), str(ROOT / "scripts" / "textvar_run.py"),
-        "--run", str(run_dir), "--analysis", str(ja), "--var", var,
-    ]
-    if exposure and exposure != "auto":
-        cmd += ["--exposure", exposure]
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "OMP_NUM_THREADS": "1"}
-    try:
-        proc = subprocess.run(
-            cmd, cwd=str(ROOT), capture_output=True, text=True,
-            encoding="utf-8", errors="replace", env=env,
-            creationflags=CREATE_NO_WINDOW, timeout=300,
-        )
-    except subprocess.TimeoutExpired:
-        raise HTTPException(504, "文本变量回归超时（>300s）")
-
-    tail = "\n".join((proc.stdout or "").splitlines()[-12:])
-    if proc.returncode != 0:
-        raise HTTPException(400, f"文本变量生成失败：{tail or (proc.stderr or '')[-400:]}")
-
-    results = run_dir / "results"
-    t10_path, meta_path = results / "T10.json", results / "textvar_meta.json"
-    if not t10_path.exists() or not meta_path.exists():
-        raise HTTPException(500, f"回归完成但结果未落盘：{tail}")
-    t10 = json.loads(t10_path.read_text(encoding="utf-8"))
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    defs = []
-    defs_path = results / "textvar_definitions.csv"
-    if defs_path.exists():
-        import csv
-        with defs_path.open(encoding="utf-8-sig") as fh:
-            defs = list(csv.DictReader(fh))
-    return {
-        "run_id": run_id,
-        "table": "T10",
-        "formula": meta.get("formula"),
-        "n": t10.get("n"),
-        "n_clusters": t10.get("n_clusters"),
-        "r2_within": t10.get("r2_within"),
-        "terms": {k: {"coef": v.get("coef"), "se": v.get("se"), "p": v.get("p"),
-                      "ci_lo": v.get("ci_lo"), "ci_hi": v.get("ci_hi")}
-                  for k, v in (t10.get("terms") or {}).items()},
-        "year_variable": meta.get("year_variable"),
-        "regressor": meta.get("regressor"),
-        "absorbed_by_year_fe": meta.get("absorbed_by_year_fe"),
-        "warning": meta.get("warning"),
-        "new_columns": meta.get("new_columns", []),
-        "definitions": defs,
-        "sha": t10.get("content_sha256"),
-        "log": tail.strip(),
-    }
-
-
-def _analysis_py() -> str:
-    return str(pipeline.ANALYSIS_PY) if pipeline.ANALYSIS_PY.exists() else sys.executable
 
 
 class ComponentRequest(BaseModel):
