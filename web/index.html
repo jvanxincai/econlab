@@ -1066,8 +1066,6 @@ pre.json::selection { background: #3c5a4c; }
           </div>
         </div>
 
-        <div class="wiz-nav" data-wiz="1"><span class="sp"></span><button type="button" class="wiz-next" data-to="2">下一步：变量与模型 →</button></div>
-
         <div class="group" id="panel-design" data-wiz="2">
           <h3>模型设定 <span class="tag">必做分析用什么变量</span></h3>
           <div class="grid2">
@@ -1116,8 +1114,6 @@ pre.json::selection { background: #3c5a4c; }
           </details>
           <div class="formula" id="formula" style="margin-top:12px">（先在下面选数据来源）</div>
         </div>
-
-        <div class="wiz-nav" data-wiz="2"><button type="button" class="wiz-prev" data-to="1">← 上一步</button><span class="sp"></span><button type="button" class="wiz-next" data-to="3">下一步：分析与数据 →</button></div>
 
         <div class="group" id="analysis-plan" data-wiz="3">
           <h3>分析方案 <span class="tag">必做的自动跑；选择性的按研究目的勾选</span></h3>
@@ -1258,7 +1254,6 @@ pre.json::selection { background: #3c5a4c; }
         </div>
 
         <div class="actions" data-wiz="3">
-          <button type="button" class="wiz-prev" data-to="2">← 上一步</button>
           <button id="submit">开始生成论文</button>
           <button id="submit-components" class="ghost" title="只跑勾选的组件，出表格+系数图+分析文字，不出 PDF">只跑所选组件（速览）</button>
         </div>
@@ -1422,14 +1417,10 @@ function wizTip(text) {
   box.textContent = text;
   box.style.display = text ? "block" : "none";
 }
-// 步骤条点击 + 上一步/下一步按钮（事件委托，绑定一次）
+// 步骤条点击切步（事件委托，绑定一次）
 $("#wiz-steps")?.addEventListener("click", (e) => {
   const b = e.target.closest("[data-go]");
   if (b) setWizardStep(Number(b.dataset.go));
-});
-document.addEventListener("click", (e) => {
-  const b = e.target.closest(".wiz-next, .wiz-prev");
-  if (b) setWizardStep(Number(b.dataset.to));
 });
 
 let tablePages = {};          // 表号 → PDF 页码，来自 manifest.table_pages（LaTeX .aux）
@@ -3519,7 +3510,7 @@ async function runBriefParse({ autoRun = false } = {}) {
       wizTip("识别完成，正在按这套设定生成结果…");
       await submit();  // 复用同一套提交/校验/进度逻辑
     } else {
-      wizTip("识别结果已填入各步骤的字段。点「下一步」逐项核对变量与模型、分析方案，再提交。");
+      wizTip("识别结果已填入各步骤的字段。点顶部步骤 1/2/3 逐项核对，再提交。");
     }
     return data;
   } catch (e) {
